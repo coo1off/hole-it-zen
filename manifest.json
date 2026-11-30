@@ -1,0 +1,18 @@
+{
+  "name": "Hole It Zen — Без таймера",
+  "short_name": "Hole It Zen",
+  "description": "Расслабляющая 3D-игра с чёрной дырой без таймера",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#7ec8e3",
+  "theme_color": "#7ec8e3",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

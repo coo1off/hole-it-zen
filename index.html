@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Hole It Zen" />
+  <meta name="theme-color" content="#7ec8e3" />
+  <title>Hole It Zen — Без таймера</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Top HUD -->
+  <div id="hud">
+    <div class="hud-top-row">
+      <button id="btn-levels" class="pill-btn" aria-label="Уровни">
+        <span class="level-badge" id="level-label">Уровень 1</span>
+      </button>
+
+      <div class="zen-pill" title="Режим без таймера">
+        <span class="zen-dot"></span>
+        <span>∞ Дзен</span>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-sound" class="icon-btn" aria-label="Звук">🔊</button>
+        <button id="btn-restart" class="icon-btn" aria-label="Заново">↻</button>
+      </div>
+    </div>
+
+    <!-- Mission Targets Bar -->
+    <div id="missions-bar" class="missions-bar"></div>
+
+    <!-- Hole Size Progress -->
+    <div class="growth-wrap">
+      <div class="growth-label">
+        <span>Размер дыры</span>
+        <span id="hole-tier">Ур. 1</span>
+      </div>
+      <div class="growth-track">
+        <div id="growth-fill" class="growth-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Popups Container -->
+  <div id="popups-layer"></div>
+
+  <!-- Touch Joystick Visual -->
+  <div id="joystick" class="joystick hidden">
+    <div id="joystick-knob" class="joystick-knob"></div>
+  </div>
+
+  <!-- Hint Toast -->
+  <div id="hint-toast" class="hint-toast">Води пальцем по экрану, чтобы двигать дыру</div>
+
+  <!-- Win Modal -->
+  <div id="win-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-emoji">🎉</div>
+      <h2 id="win-title">Уровень пройден!</h2>
+      <p id="win-subtitle">Все цели собраны без спешки</p>
+      <div class="modal-stats">
+        <div class="stat-box">
+          <span class="stat-val" id="stat-eaten">0</span>
+          <span class="stat-lbl">Съедено</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-size">1.0x</span>
+          <span class="stat-lbl">Размер</span>
+        </div>
+      </div>
+      <button id="btn-next-level" class="primary-btn">Следующий уровень →</button>
+      <button id="btn-replay-level" class="secondary-btn">Сыграть ещё раз</button>
+    </div>
+  </div>
+
+  <!-- Level Select Modal -->
+  <div id="levels-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Выбор уровня</h2>
+      <div id="levels-grid" class="levels-grid"></div>
+      <button id="btn-close-levels" class="secondary-btn">Закрыть</button>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
