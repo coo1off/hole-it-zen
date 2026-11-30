@@ -4,7 +4,26 @@ import { createItemMesh, ITEM_CATALOG } from './models.js';
 import { LEVELS, THEMES, generateLevelSpawns } from './levels.js';
 import { sound } from './sound.js';
 
-const TIER_XP = 45;
+// Gradual 8-tier progression curve: takes real clearing to unlock giant buildings!
+const TIER_XP = [0, 85, 220, 440, 780, 1280, 1960, 2900];
+const TIER_RADII = [0.74, 0.98, 1.32, 1.78, 2.28, 2.86, 3.45, 4.05];
+
+function holeProgression(xp, startRadius) {
+  const scale = startRadius / TIER_RADII[0];
+  let tier = 1;
+  for (let i = 1; i < TIER_XP.length; i++) {
+    if (xp >= TIER_XP[i]) tier = i + 1;
+    else break;
+  }
+  const idx = Math.min(tier - 1, TIER_XP.length - 2);
+  const xp0 = TIER_XP[idx];
+  const xp1 = TIER_XP[idx + 1];
+  const frac = tier >= TIER_XP.length ? 1 : THREE.MathUtils.clamp((xp - xp0) / (xp1 - xp0), 0, 1);
+  const r0 = TIER_RADII[idx] * scale;
+  const r1 = TIER_RADII[idx + 1] * scale;
+  const radius = tier >= TIER_XP.length ? TIER_RADII[TIER_RADII.length - 1] * scale : r0 + (r1 - r0) * frac;
+  return { tier, frac, radius };
+}
 const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -245,24 +264,24 @@ export class HoleGame {
     this.mask.renderOrder = 1;
     this.scene.add(this.mask);
 
-    const wellGeo = new THREE.CylinderGeometry(1, 0.92, 6, 56, 12, true);
+    const wellGeo = new THREE.CylinderGeometry(1, 0.92, 10, 56, 14, true);
     const pos = wellGeo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
     const top = new THREE.Color('#2b2f5c'), bot = new THREE.Color('#05050d'), c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
-      const t = THREE.MathUtils.clamp((3 - pos.getY(i)) / 6, 0, 1);
+      const t = THREE.MathUtils.clamp((5 - pos.getY(i)) / 10, 0, 1);
       c.copy(top).lerp(bot, Math.pow(t, 0.6));
       cols.set([c.r, c.g, c.b], i * 3);
     }
     wellGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     this.well = new THREE.Mesh(wellGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, ...stencilInHole }));
-    this.well.position.y = -3;
+    this.well.position.y = -5;
     this.well.renderOrder = 3;
     this.scene.add(this.well);
 
     this.wellBottom = new THREE.Mesh(new THREE.CircleGeometry(0.95, 48), new THREE.MeshBasicMaterial({ color: 0x05050d, ...stencilInHole }));
     this.wellBottom.rotation.x = -Math.PI / 2;
-    this.wellBottom.position.y = -5.9;
+    this.wellBottom.position.y = -9.9;
     this.wellBottom.renderOrder = 3;
     this.scene.add(this.wellBottom);
 
@@ -519,8 +538,8 @@ export class HoleGame {
       mesh.traverse((n) => { if (n.userData && n.userData.isContactShadow) shadow = n; });
       const p = {
         type: s.type, def, mesh, shadow, halo: null, x: s.x, z: s.z, y: 0, vy: 0, yaw: s.yaw, tx: 0, tz: 0,
-        radius: def.radius, state: 'idle', wob: Math.random() * 6,
-        spinX: (Math.random() - 0.5) * 7, spinY: (Math.random() - 0.5) * 5, spinZ: (Math.random() - 0.5) * 7,
+        radius: def.radius, minHole: def.minHole || def.radius * 1.15, state: 'idle', wob: Math.random() * 6, tip: 0,
+        spinX: (Math.random() - 0.5) * 6, spinY: (Math.random() - 0.5) * 4, spinZ: (Math.random() - 0.5) * 6,
       };
       if (missionTypes.has(s.type)) {
         const halo = new THREE.Mesh(this.haloGeo(def.radius), this.haloMat);
@@ -612,53 +631,85 @@ export class HoleGame {
   updateProps(dt) {
     const h = this.hole;
     const R = h.visualRadius;
+    const broad = R + 3.2;
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i];
       if (p.state === 'idle') {
         const dx = h.x - p.x, dz = h.z - p.z;
+        // Fast broadphase skip for far props (keeps 220+ items silky 60fps on iPhone)
+        if (Math.abs(dx) > broad || Math.abs(dz) > broad) {
+          if (p.tip > 0 || Math.abs(p.tx) > 0.002 || Math.abs(p.tz) > 0.002) {
+            p.tip = Math.max(0, p.tip - dt * 3);
+            p.tx *= Math.exp(-8 * dt); p.tz *= Math.exp(-8 * dt);
+            applyOrientation(p);
+          }
+          continue;
+        }
         const d = Math.hypot(dx, dz) || 1e-4;
         const nx = dx / d, nz = dz / d;
-        const canFit = p.radius <= h.radius * 0.93;
-        if (canFit && d < R * 1.18) {
-          const pull = 1 - d / (R * 1.18);
-          const kk = Math.min(1, (2 + pull * 8) * dt);
-          p.x += dx * kk * 0.6; p.z += dz * kk * 0.6;
-          const a = pull * 0.7;
+        const req = p.minHole;
+
+        // STRICT SIZE GATE:
+        // 1) h.radius < req * 0.94 => IMPOSSIBLE to swallow (heavy bump/wobble only)
+        // 2) req * 0.94 <= h.radius < req * 1.12 => REALISTIC TIPPING (must center & tilt it in!)
+        // 3) h.radius >= req * 1.12 => smooth suction
+        if (h.radius >= req * 1.12 && d < R * 1.14) {
+          const pull = 1 - d / (R * 1.14);
+          const kk = Math.min(1, (2.4 + pull * 8.5) * dt);
+          p.x += dx * kk * 0.62; p.z += dz * kk * 0.62;
+          const a = pull * 0.72;
           p.tx += (nz * a - p.tx) * Math.min(1, 10 * dt);
           p.tz += (-nx * a - p.tz) * Math.min(1, 10 * dt);
           if (p.halo) p.halo.position.set(p.x, 0.014, p.z);
-          if (d < R * 0.78) {
+          if (d < R * 0.76) {
             p.state = 'falling';
-            p.vy = -1;
+            p.vy = -1.2;
             if (p.shadow) p.shadow.visible = false;
             if (p.halo) p.halo.visible = false;
           }
-        } else if (!canFit && d < R + p.radius * 0.55) {
-          const over = R + p.radius * 0.55 - d;
-          p.wob += dt * 18;
-          p.tx += (Math.sin(p.wob) * 0.07 - p.tx) * Math.min(1, 12 * dt);
-          p.tz += (Math.cos(p.wob * 1.1) * 0.07 - p.tz) * Math.min(1, 12 * dt);
-          p.x -= nx * over * 1.1 * dt;
-          p.z -= nz * over * 1.1 * dt;
-          const pd = Math.hypot(p.x, p.z), lim = this.arenaRadius - p.radius * 0.6;
-          if (pd > lim) { p.x *= lim / pd; p.z *= lim / pd; }
+        } else if (h.radius >= req * 0.94 && d < R * 1.05) {
+          // Borderline tipping physics: leans toward the pit and drops once tipped past threshold
+          const centerFactor = THREE.MathUtils.clamp(1 - d / (R * 0.95), 0, 1);
+          p.tip = Math.min(1.2, p.tip + (0.65 + centerFactor * 2.8) * dt);
+          const kk = Math.min(1, (0.8 + centerFactor * 3.0) * dt);
+          p.x += dx * kk * 0.35; p.z += dz * kk * 0.35;
+          const tiltAngle = Math.min(0.85, 0.22 + p.tip * 0.55);
+          p.tx += (nz * tiltAngle - p.tx) * Math.min(1, 9 * dt);
+          p.tz += (-nx * tiltAngle - p.tz) * Math.min(1, 9 * dt);
           if (p.halo) p.halo.position.set(p.x, 0.014, p.z);
+          if (p.tip >= 1.0 && d < R * 0.66) {
+            p.state = 'falling';
+            p.vy = -0.8;
+            if (p.shadow) p.shadow.visible = false;
+            if (p.halo) p.halo.visible = false;
+          }
+        } else if (h.radius < req * 0.94 && d < R + p.radius * 0.45) {
+          // Strictly too large: heavy wobble on the edge, never falls in
+          p.tip = Math.max(0, p.tip - dt * 4);
+          p.wob += dt * 16;
+          p.tx += (Math.sin(p.wob) * 0.055 - p.tx) * Math.min(1, 12 * dt);
+          p.tz += (Math.cos(p.wob * 1.1) * 0.055 - p.tz) * Math.min(1, 12 * dt);
         } else {
+          p.tip = Math.max(0, p.tip - dt * 3.5);
           p.tx += (0 - p.tx) * Math.min(1, 8 * dt);
           p.tz += (0 - p.tz) * Math.min(1, 8 * dt);
         }
         p.mesh.position.set(p.x, 0, p.z);
         applyOrientation(p);
       } else if (p.state === 'falling') {
-        p.vy -= 28 * dt;
+        p.vy -= 30 * dt;
         p.y += p.vy * dt;
-        const kk = Math.min(1, 7 * dt);
+        const kk = Math.min(1, 7.5 * dt);
         p.x += (h.x - p.x) * kk; p.z += (h.z - p.z) * kk;
         p.tx += p.spinX * dt; p.tz += p.spinZ * dt; p.yaw += p.spinY * dt;
-        if (p.y < -2.2) p.mesh.scale.setScalar(Math.max(0.05, 1 - (-2.2 - p.y) / 2));
+        const dropLimit = -(3.2 + p.def.height * 0.7);
+        if (p.y < dropLimit * 0.55) {
+          const s = Math.max(0.05, 1 - (dropLimit * 0.55 - p.y) / (Math.abs(dropLimit) * 0.55));
+          p.mesh.scale.setScalar(s);
+        }
         p.mesh.position.set(p.x, p.y, p.z);
         applyOrientation(p);
-        if (p.y < -3.6) {
+        if (p.y < dropLimit) {
           this.levelGroup.remove(p.mesh);
           if (p.halo) this.haloGroup.remove(p.halo);
           this.props.splice(i, 1);
@@ -672,8 +723,9 @@ export class HoleGame {
     const h = this.hole;
     this.eaten++;
     h.xp += p.def.xp;
-    h.radius = this.startRadius + 2.4 * (1 - Math.exp(-h.xp / 450));
-    this.pulse = 0.12;
+    const prog = holeProgression(h.xp, this.startRadius);
+    h.radius = prog.radius;
+    this.pulse = 0.09;
 
     const m = this.missions.find((q) => q.type === p.type);
     const isTarget = !!m && m.count < m.target;
@@ -683,22 +735,20 @@ export class HoleGame {
     }
     sound.playSwallow(isTarget);
     const scr = this.worldToScreen(h.x, 0.8, h.z);
-    this.burst(isTarget ? 16 : 7, isTarget ? [0xffe066, 0xffffff, p.def.color] : [0xffffff, p.def.color], isTarget ? 6 : 4);
+    this.burst(isTarget ? 14 : 6, isTarget ? [0xffe066, 0xffffff, p.def.color] : [0xffffff, p.def.color], isTarget ? 6 : 4);
     if (this.cb.onSwallow) this.cb.onSwallow({ type: p.type, def: p.def, isTarget, x: scr.x, y: scr.y });
     if (isTarget && this.cb.onMissions) this.cb.onMissions(this.missions, p.type);
 
-    const tier = 1 + Math.floor(h.xp / TIER_XP);
-    const frac = (h.xp % TIER_XP) / TIER_XP;
-    if (tier > h.tier) {
-      h.tier = tier;
+    if (prog.tier > h.tier) {
+      h.tier = prog.tier;
       this.shake = 0.35;
-      this.pulse = 0.25;
-      h.rv += 2.5;
+      this.pulse = 0.24;
+      h.rv += 2.2;
       sound.playGrow();
-      this.burst(26, [0x67e8f9, 0xa5b4fc, 0xf9a8d4, 0xffffff], 7);
+      this.burst(28, [0x67e8f9, 0xa5b4fc, 0xf9a8d4, 0xffffff], 7.5);
       if (this.cb.onTierUp) this.cb.onTierUp(scr.x, scr.y - 36);
     }
-    if (this.cb.onProgress) this.cb.onProgress({ tier: h.tier, frac });
+    if (this.cb.onProgress) this.cb.onProgress({ tier: h.tier, frac: prog.frac });
 
     if (!this.won && this.missions.every((q) => q.count >= q.target)) {
       this.won = true;

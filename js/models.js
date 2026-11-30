@@ -3,7 +3,6 @@ import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 
 const P = Math.PI;
 
-/* ---------- material / geometry helpers ---------- */
 const std = (color, rough = 0.5, metal = 0.0, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
 const dbl = (color, rough = 0.5, metal = 0.0, extra = {}) => std(color, rough, metal, { side: THREE.DoubleSide, ...extra });
@@ -17,18 +16,19 @@ function mk(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   m.receiveShadow = true;
   return m;
 }
-const cyl = (rt, rb, h, seg = 24) => new THREE.CylinderGeometry(rt, rb, h, seg);
-const sph = (r, ws = 24, hs = 16) => new THREE.SphereGeometry(r, ws, hs);
-const tor = (R, t, rs = 14, ts = 36) => new THREE.TorusGeometry(R, t, rs, ts);
-const cone = (r, h, seg = 24) => new THREE.ConeGeometry(r, h, seg);
-const rbox = (w, h, d, r = 0.04, seg = 3) => new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
-const lathe = (pts, seg = 36) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
-const tube = (pts, r, seg = 28, rs = 10) =>
+const cyl = (rt, rb, h, seg = 20) => new THREE.CylinderGeometry(rt, rb, h, seg);
+const sph = (r, ws = 20, hs = 14) => new THREE.SphereGeometry(r, ws, hs);
+const tor = (R, t, rs = 12, ts = 30) => new THREE.TorusGeometry(R, t, rs, ts);
+const cone = (r, h, seg = 20) => new THREE.ConeGeometry(r, h, seg);
+const rbox = (w, h, d, r = 0.04, seg = 3) =>
+  new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+const lathe = (pts, seg = 28) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+const tube = (pts, r, seg = 24, rs = 8) =>
   new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, rs, false);
 
 function extrude(shape, depth, bevel = 0.04, curveSeg = 10) {
   const g = new THREE.ExtrudeGeometry(shape, {
-    depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: curveSeg,
+    depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: curveSeg,
   });
   g.translate(0, 0, -depth / 2);
   g.computeVertexNormals();
@@ -43,8 +43,8 @@ function shadowTexture() {
   c.width = c.height = 128;
   const x = c.getContext('2d');
   const g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
-  g.addColorStop(0, 'rgba(20,24,50,0.55)');
-  g.addColorStop(0.55, 'rgba(20,24,50,0.28)');
+  g.addColorStop(0, 'rgba(20,24,50,0.48)');
+  g.addColorStop(0.55, 'rgba(20,24,50,0.22)');
   g.addColorStop(1, 'rgba(20,24,50,0)');
   x.fillStyle = g;
   x.fillRect(0, 0, 128, 128);
@@ -56,7 +56,7 @@ let _shadowMat = null;
 export function createContactShadow(radius) {
   if (!_shadowMat) {
     _shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTexture(), transparent: true, depthWrite: false, opacity: 0.45,
+      map: shadowTexture(), transparent: true, depthWrite: false, opacity: 0.44,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
       stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
@@ -70,7 +70,6 @@ export function createContactShadow(radius) {
   return m;
 }
 
-/* ---------- procedural textures ---------- */
 let _waffle = null;
 function waffleTexture() {
   if (_waffle) return _waffle;
@@ -103,26 +102,52 @@ export function setPropRenderOrder(group, order = 5) {
   return group;
 }
 
-/* ================= FOOD ================= */
+/* ================= TINY & SMALL FOOD ================= */
+
+function buildMacaron(v) {
+  const g = new THREE.Group();
+  const shell = std([0xff99c8, 0xa9def9, 0xe4c1f9, 0xfcf6bd][v % 4], 0.35);
+  const cream = std(0xfff9f0, 0.4);
+  const b1 = mk(sph(0.32, 18, 10), shell, 0, 0.1, 0);
+  b1.scale.set(1, 0.36, 1);
+  g.add(b1);
+  g.add(mk(cyl(0.31, 0.31, 0.08, 18), cream, 0, 0.17, 0));
+  const b2 = mk(sph(0.32, 18, 10), shell, 0, 0.24, 0);
+  b2.scale.set(1, 0.38, 1);
+  g.add(b2);
+  return g;
+}
+
+function buildCroissant() {
+  const g = new THREE.Group();
+  const dough = std(0xe5a246, 0.5);
+  const pts = [[-0.42, 0.12, 0.18], [-0.24, 0.22, -0.1], [0, 0.27, -0.18], [0.24, 0.22, -0.1], [0.42, 0.12, 0.18]];
+  g.add(mk(tube(pts, 0.15, 22, 10), dough));
+  [-0.22, 0, 0.22].forEach((x, i) => {
+    const seg = mk(sph(0.18 - Math.abs(i - 1) * 0.03, 14, 10), std(0xd99036, 0.55), x, 0.22, -0.12 + Math.abs(i - 1) * 0.06);
+    seg.scale.set(0.85, 1.05, 1.15);
+    g.add(seg);
+  });
+  return g;
+}
 
 function buildDonut(v) {
   const g = new THREE.Group();
   const iceCol = [0xff7fb0, 0x6b3a22, 0x8fe3c0, 0xb99cff][v % 4];
-  g.add(mk(tor(0.33, 0.18, 20, 44), std(0xe8a95c, 0.65), 0, 0.18, 0, P / 2));
+  g.add(mk(tor(0.33, 0.18, 16, 36), std(0xe8a95c, 0.65), 0, 0.18, 0, P / 2));
   const ice = std(iceCol, 0.18, 0.05);
-  const icing = mk(tor(0.33, 0.19, 20, 44), ice, 0, 0.26, 0, P / 2);
+  const icing = mk(tor(0.33, 0.19, 16, 36), ice, 0, 0.26, 0, P / 2);
   icing.scale.set(1, 1, 0.55);
   g.add(icing);
-  // wavy drip bulges around the outer edge
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * P * 2;
-    const b = mk(sph(0.065 + (i % 3) * 0.012, 12, 8), ice, Math.cos(a) * 0.5, 0.24 - (i % 2) * 0.02, Math.sin(a) * 0.5);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * P * 2;
+    const b = mk(sph(0.065, 10, 8), ice, Math.cos(a) * 0.5, 0.24 - (i % 2) * 0.02, Math.sin(a) * 0.5);
     b.scale.y = 1.25;
     g.add(b);
   }
   const cols = [0xffffff, 0x7ee0ff, 0xffe066, 0x9bf29b, 0xff8a8a, 0xc79bff];
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * P * 2 + Math.sin(i) * 0.1;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * P * 2 + Math.sin(i) * 0.1;
     const off = Math.sin(i * 2.7) * 0.085;
     const r = 0.33 + off;
     const y = 0.26 + 0.105 * Math.sqrt(1 - Math.min(1, (off / 0.19) ** 2)) + 0.012;
@@ -136,10 +161,9 @@ function buildApple(v) {
   const col = [0xe5322d, 0x7ed13b, 0xff6a3d, 0xd7263d][v % 4];
   g.add(mk(lathe([[0, 0.01], [0.17, 0.02], [0.31, 0.1], [0.39, 0.24], [0.4, 0.4], [0.34, 0.55], [0.2, 0.62], [0.09, 0.58], [0, 0.53]]), dbl(col, 0.16, 0.05)));
   g.add(mk(tube([[0, 0.56, 0], [0.01, 0.68, 0], [0.05, 0.78, 0]], 0.02, 10, 6), std(0x6b4423, 0.8)));
-  const leaf = mk(sph(0.1, 14, 8), std(0x4cc04c, 0.45), 0.14, 0.72, 0.02, 0, 0.3, 0.45);
+  const leaf = mk(sph(0.1, 12, 8), std(0x4cc04c, 0.45), 0.14, 0.72, 0.02, 0, 0.3, 0.45);
   leaf.scale.set(1.7, 0.22, 0.85);
   g.add(leaf);
-  g.add(mk(sph(0.05, 8, 6), std(0xffffff, 0.2, 0, { transparent: true, opacity: 0.35 }), -0.16, 0.42, 0.28));
   return g;
 }
 
@@ -150,17 +174,12 @@ function buildCheese() {
   shape.lineTo(-0.4, 0.46);
   shape.lineTo(-0.4, -0.46);
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.045, bevelSize: 0.05, bevelSegments: 4 });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.045, bevelSize: 0.05, bevelSegments: 3 });
   g.add(mk(geo, std(0xffd23f, 0.35), 0, 0.045, 0, -P / 2));
   const dark = std(0xe3a800, 0.5);
   [[0.1, 0.0, 0.07], [-0.18, 0.2, 0.06], [-0.2, -0.18, 0.08], [0.25, 0.02, 0.045]].forEach(([x, z, r]) => {
-    const h = mk(sph(r, 12, 8), dark, x, 0.43, z);
+    const h = mk(sph(r, 10, 8), dark, x, 0.43, z);
     h.scale.y = 0.35;
-    g.add(h);
-  });
-  [[0.1, 0.18], [-0.2, 0.06]].forEach(([x, y]) => {
-    const h = mk(sph(0.06, 12, 8), dark, 0.18 - x * 0.2, y + 0.1, 0.3);
-    h.scale.z = 0.3;
     g.add(h);
   });
   return g;
@@ -173,27 +192,23 @@ function buildCupcake(v) {
   g.add(mk(cyl(0.38, 0.26, 0.32, 16), std(wrap, 0.55, 0, { flatShading: true }), 0, 0.16, 0));
   g.add(mk(cyl(0.4, 0.4, 0.04, 16), std(wrap, 0.5), 0, 0.33, 0));
   const pts = [];
-  for (let i = 0; i <= 60; i++) {
-    const t = i / 60;
-    const a = t * P * 5.5;
+  for (let i = 0; i <= 42; i++) {
+    const t = i / 42;
+    const a = t * P * 5.2;
     const r = 0.27 * Math.pow(1 - t, 0.85) + 0.02;
     pts.push([Math.cos(a) * r, 0.37 + t * 0.36, Math.sin(a) * r]);
   }
-  g.add(mk(tube(pts, 0.1, 140, 12), std(fr, 0.3)));
-  g.add(mk(sph(0.075, 16, 12), std(0xd91e36, 0.18, 0.1), 0, 0.79, 0));
-  g.add(mk(tube([[0, 0.85, 0], [0.02, 0.92, 0], [0.07, 0.95, 0]], 0.012, 8, 5), std(0x5a3a1e, 0.7)));
+  g.add(mk(tube(pts, 0.1, 90, 10), std(fr, 0.3)));
+  g.add(mk(sph(0.075, 14, 10), std(0xd91e36, 0.18, 0.1), 0, 0.79, 0));
   return g;
 }
 
 function buildCoffee() {
   const g = new THREE.Group();
   g.add(mk(lathe([[0, 0], [0.24, 0], [0.25, 0.02], [0.33, 0.6], [0.345, 0.62], [0, 0.62]]), dbl(0xf6f6f6, 0.45)));
-  g.add(mk(new THREE.CylinderGeometry(0.319, 0.2805, 0.26, 32, 1, true), dbl(0xb7773f, 0.85), 0, 0.31, 0));
-  g.add(mk(cyl(0.065, 0.065, 0.012, 20), std(0x1f9d6a, 0.5), 0, 0.31, 0.305, P / 2));
+  g.add(mk(new THREE.CylinderGeometry(0.319, 0.2805, 0.26, 24, 1, true), dbl(0xb7773f, 0.85), 0, 0.31, 0));
+  g.add(mk(cyl(0.065, 0.065, 0.012, 16), std(0x1f9d6a, 0.5), 0, 0.31, 0.305, P / 2));
   g.add(mk(lathe([[0, 0.62], [0.31, 0.62], [0.365, 0.635], [0.365, 0.675], [0.335, 0.695], [0.25, 0.705], [0.2, 0.745], [0, 0.745]]), dbl(0xffffff, 0.35)));
-  const hole = mk(sph(0.07, 12, 8), std(0x3a2a20, 0.6), 0.16, 0.742, 0);
-  hole.scale.y = 0.25;
-  g.add(hole);
   return g;
 }
 
@@ -201,71 +216,52 @@ function buildIcecream(v) {
   const g = new THREE.Group();
   const s1 = [0xff9ec4, 0xfff0a8, 0xc9a7ff, 0xa5ecd9][v % 4];
   const s2 = [0xa5ecd9, 0xff9ec4, 0xfff0a8, 0xffc2a0][v % 4];
-  g.add(mk(cone(0.3, 0.8, 28), std(0xffffff, 0.8, 0, { map: waffleTexture() }), 0, 0.4, 0, P));
-  g.add(mk(tor(0.3, 0.05, 10, 28), std(0xd9a15a, 0.8), 0, 0.8, 0, P / 2));
-  g.add(mk(sph(0.34, 28, 20), std(s1, 0.35), 0, 0.97, 0));
-  const ruffle = std(s1, 0.35);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * P * 2;
-    g.add(mk(sph(0.1, 10, 8), ruffle, Math.cos(a) * 0.3, 0.84, Math.sin(a) * 0.3));
-  }
-  g.add(mk(sph(0.28, 28, 20), std(s2, 0.35), 0, 1.3, 0));
-  g.add(mk(sph(0.065, 14, 10), std(0xd91e36, 0.18), 0, 1.6, 0));
-  g.add(mk(cyl(0.035, 0.035, 0.38, 10), std(0x7a4a28, 0.6), 0.16, 1.55, 0.05, 0.2, 0, -0.35));
+  // served in a cute chunky dessert cup so it's grounded (not tall/skinny)
+  g.add(mk(cyl(0.38, 0.28, 0.38, 22), std(0xffffff, 0.8, 0, { map: waffleTexture() }), 0, 0.19, 0));
+  g.add(mk(sph(0.35, 22, 16), std(s1, 0.35), 0, 0.52, 0));
+  g.add(mk(sph(0.26, 20, 14), std(s2, 0.35), 0, 0.82, 0));
+  g.add(mk(sph(0.065, 12, 8), std(0xd91e36, 0.18), 0, 1.09, 0));
+  g.add(mk(cyl(0.035, 0.035, 0.34, 8), std(0x7a4a28, 0.6), 0.16, 0.96, 0.05, 0.2, 0, -0.35));
   return g;
 }
 
 function buildPizza() {
   const g = new THREE.Group();
   const shape = new THREE.Shape();
-  shape.moveTo(0, 0.7);
-  shape.lineTo(-0.34, -0.5);
-  shape.lineTo(0.34, -0.5);
+  shape.moveTo(0, 0.68);
+  shape.lineTo(-0.34, -0.48);
+  shape.lineTo(0.34, -0.48);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 3 });
   g.add(mk(geo, std(0xffc94d, 0.45), 0, 0.03, 0, -P / 2));
-  g.add(mk(new THREE.CapsuleGeometry(0.095, 0.62, 6, 14), std(0xdb9440, 0.65), 0, 0.085, 0.52, 0, 0, P / 2));
+  g.add(mk(new THREE.CapsuleGeometry(0.095, 0.6, 5, 12), std(0xdb9440, 0.65), 0, 0.085, 0.5, 0, 0, P / 2));
   const pep = std(0xc0392b, 0.4);
-  [[0, -0.3], [-0.14, 0.12], [0.15, 0.1], [0, 0.4], [0.02, 0.0]].forEach(([x, z]) => {
-    const p = mk(sph(0.09, 14, 8), pep, x, 0.135, z);
+  [[0, -0.28], [-0.14, 0.12], [0.15, 0.1], [0, 0.38], [0.02, 0.0]].forEach(([x, z]) => {
+    const p = mk(sph(0.09, 12, 8), pep, x, 0.135, z);
     p.scale.y = 0.28;
     g.add(p);
-  });
-  const basil = std(0x3aa84a, 0.5);
-  [[-0.1, -0.12], [0.1, 0.28], [0.12, -0.05]].forEach(([x, z], i) => {
-    const b = mk(sph(0.06, 10, 6), basil, x, 0.145, z, 0, i, 0);
-    b.scale.set(1.3, 0.2, 0.8);
-    g.add(b);
   });
   return g;
 }
 
 function buildBurger() {
   const g = new THREE.Group();
-  const bun = std(0xe0a24e, 0.5);
   g.add(mk(lathe([[0, 0], [0.48, 0], [0.54, 0.04], [0.53, 0.13], [0, 0.15]]), dbl(0xd69a42, 0.55)));
-  g.add(mk(cyl(0.55, 0.55, 0.13, 32), std(0x6b3b21, 0.75), 0, 0.215, 0));
-  g.add(mk(tor(0.55, 0.065, 10, 32), std(0x5a3019, 0.8), 0, 0.215, 0, P / 2));
-  const cheese = std(0xffc72c, 0.3);
-  g.add(mk(rbox(0.98, 0.03, 0.98, 0.012, 2), cheese, 0, 0.3, 0, 0, P / 4, 0));
-  [0, 1, 2, 3].forEach((i) => {
-    const a = (i / 4) * P * 2 + P / 4 + P / 4;
-    g.add(mk(rbox(0.26, 0.03, 0.2, 0.01, 2), cheese, Math.cos(a) * 0.5, 0.25, Math.sin(a) * 0.5, 0.0, -a, 0.9));
-  });
-  g.add(mk(cyl(0.46, 0.46, 0.04, 28), std(0xe5322d, 0.35), 0, 0.335, 0));
+  g.add(mk(cyl(0.55, 0.55, 0.13, 24), std(0x6b3b21, 0.75), 0, 0.215, 0));
+  g.add(mk(rbox(0.98, 0.03, 0.98, 0.012, 2), std(0xffc72c, 0.3), 0, 0.3, 0, 0, P / 4, 0));
+  g.add(mk(cyl(0.46, 0.46, 0.04, 22), std(0xe5322d, 0.35), 0, 0.335, 0));
   const lettuce = std(0x55c24a, 0.55);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * P * 2;
-    const b = mk(sph(0.1, 10, 8), lettuce, Math.cos(a) * 0.52, 0.375, Math.sin(a) * 0.52);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * P * 2;
+    const b = mk(sph(0.1, 8, 6), lettuce, Math.cos(a) * 0.52, 0.375, Math.sin(a) * 0.52);
     b.scale.set(1.2, 0.5, 1.2);
     g.add(b);
   }
-  g.add(mk(cyl(0.48, 0.48, 0.03, 28), lettuce, 0, 0.365, 0));
   g.add(mk(lathe([[0, 0.38], [0.55, 0.38], [0.58, 0.45], [0.55, 0.57], [0.42, 0.69], [0.2, 0.76], [0, 0.78]]), dbl(0xe0a24e, 0.4)));
   const seed = std(0xfff3d0, 0.5);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 9; i++) {
     const a = i * 2.4;
-    const r = 0.1 + (i % 4) * 0.1;
+    const r = 0.12 + (i % 3) * 0.12;
     const y = 0.38 + 0.4 * Math.sqrt(Math.max(0, 1 - (r / 0.58) ** 2)) + 0.01;
     const s = mk(sph(0.035, 8, 6), seed, Math.cos(a) * r, y, Math.sin(a) * r);
     s.scale.set(1.5, 0.6, 1);
@@ -276,47 +272,31 @@ function buildBurger() {
 
 function buildCake() {
   const g = new THREE.Group();
-  g.add(mk(cyl(0.95, 0.95, 0.55, 48), std(0xffa6c9, 0.4), 0, 0.275, 0));
-  g.add(mk(tor(0.95, 0.055, 10, 56), std(0xffffff, 0.35), 0, 0.55, 0, P / 2));
-  const pearl = std(0xffffff, 0.2, 0.1);
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * P * 2;
-    g.add(mk(sph(0.055, 10, 8), pearl, Math.cos(a) * 0.95, 0.05, Math.sin(a) * 0.95));
-  }
-  g.add(mk(cyl(0.6, 0.6, 0.45, 40), std(0xfff1d6, 0.4), 0, 0.775, 0));
-  g.add(mk(tor(0.6, 0.05, 10, 44), std(0xff6fa5, 0.3), 0, 1.0, 0, P / 2));
-  const berry = std(0xd91e5a, 0.2, 0.05);
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * P * 2;
-    const b = mk(sph(0.07, 10, 8), berry, Math.cos(a) * 0.6, 0.97, Math.sin(a) * 0.6);
-    b.scale.y = 1.3;
-    g.add(b);
-  }
+  g.add(mk(cyl(0.95, 0.95, 0.55, 32), std(0xffa6c9, 0.4), 0, 0.275, 0));
+  g.add(mk(tor(0.95, 0.055, 8, 36), std(0xffffff, 0.35), 0, 0.55, 0, P / 2));
+  g.add(mk(cyl(0.6, 0.6, 0.45, 28), std(0xfff1d6, 0.4), 0, 0.775, 0));
+  g.add(mk(tor(0.6, 0.05, 8, 30), std(0xff6fa5, 0.3), 0, 1.0, 0, P / 2));
   [0, 1, 2, 3, 4].forEach((i) => {
     const a = (i / 5) * P * 2 + 0.3;
-    const s = mk(sph(0.1, 14, 10), std(0xe0245e, 0.25), Math.cos(a) * 0.82, 0.62, Math.sin(a) * 0.82);
-    s.scale.y = 1.2;
-    g.add(s);
-    g.add(mk(sph(0.05, 8, 6), std(0x3aa84a, 0.5), Math.cos(a) * 0.82, 0.74, Math.sin(a) * 0.82));
+    g.add(mk(sph(0.1, 10, 8), std(0xe0245e, 0.25), Math.cos(a) * 0.82, 0.62, Math.sin(a) * 0.82));
   });
   [0xff5d5d, 0x5da9ff, 0xffd23f].forEach((c, i) => {
     const a = (i / 3) * P * 2;
     const x = Math.cos(a) * 0.28, z = Math.sin(a) * 0.28;
-    g.add(mk(cyl(0.035, 0.035, 0.3, 10), std(c, 0.4), x, 1.17, z));
-    g.add(mk(sph(0.05, 10, 8), glow(0xffe27a, 0xffb300, 1.2), x, 1.36, z));
+    g.add(mk(cyl(0.035, 0.035, 0.3, 8), std(c, 0.4), x, 1.17, z));
+    g.add(mk(sph(0.05, 8, 6), glow(0xffe27a, 0xffb300, 1.2), x, 1.36, z));
   });
   return g;
 }
 
-/* ================= CITY ================= */
+/* ================= CITY & PARK PROPS ================= */
 
 function buildCone() {
   const g = new THREE.Group();
-  g.add(mk(rbox(0.82, 0.08, 0.82, 0.035, 3), std(0x2f3442, 0.7), 0, 0.04, 0));
-  g.add(mk(cyl(0.065, 0.3, 0.82, 32), std(0xff7a1a, 0.35), 0, 0.49, 0));
-  g.add(mk(cyl(0.214, 0.249, 0.12, 32), std(0xffffff, 0.3), 0, 0.34, 0));
-  g.add(mk(cyl(0.151, 0.18, 0.1, 32), std(0xffffff, 0.3), 0, 0.57, 0));
-  g.add(mk(sph(0.07, 14, 10), std(0xff7a1a, 0.35), 0, 0.9, 0));
+  g.add(mk(rbox(0.82, 0.08, 0.82, 0.035, 2), std(0x2f3442, 0.7), 0, 0.04, 0));
+  g.add(mk(cyl(0.065, 0.3, 0.75, 22), std(0xff7a1a, 0.35), 0, 0.45, 0));
+  g.add(mk(cyl(0.214, 0.249, 0.11, 22), std(0xffffff, 0.3), 0, 0.32, 0));
+  g.add(mk(cyl(0.151, 0.18, 0.09, 22), std(0xffffff, 0.3), 0, 0.54, 0));
   return g;
 }
 
@@ -327,36 +307,37 @@ function buildHydrant() {
   g.add(mk(lathe([[0, 0], [0.31, 0], [0.31, 0.07], [0.25, 0.12], [0.22, 0.22], [0.22, 0.5], [0.27, 0.54], [0.27, 0.6], [0.22, 0.64], [0.2, 0.7], [0.12, 0.84], [0, 0.88]]), red));
   g.add(mk(cyl(0.075, 0.075, 0.1, 6), gold, 0, 0.93, 0));
   [-1, 1].forEach((s) => {
-    g.add(mk(cyl(0.1, 0.1, 0.26, 18), red, s * 0.3, 0.46, 0, 0, 0, P / 2));
-    g.add(mk(cyl(0.12, 0.12, 0.05, 18), gold, s * 0.44, 0.46, 0, 0, 0, P / 2));
+    g.add(mk(cyl(0.1, 0.1, 0.26, 14), red, s * 0.3, 0.46, 0, 0, 0, P / 2));
+    g.add(mk(cyl(0.12, 0.12, 0.05, 14), gold, s * 0.44, 0.46, 0, 0, 0, P / 2));
   });
-  g.add(mk(cyl(0.11, 0.11, 0.14, 18), red, 0, 0.46, 0.27, P / 2));
-  g.add(mk(cyl(0.13, 0.13, 0.04, 18), gold, 0, 0.46, 0.35, P / 2));
-  [0.26, 0.3].forEach((y, i) => g.add(mk(sph(0.03, 8, 6), gold, 0.0 + i * 0.1 - 0.05, y + 0.2, 0.2)));
   return g;
 }
 
-function buildLamp() {
+function buildBench() {
   const g = new THREE.Group();
-  const iron = dbl(0x2f3440, 0.4, 0.5);
-  g.add(mk(lathe([[0, 0], [0.26, 0], [0.26, 0.08], [0.14, 0.18], [0.08, 0.32], [0.055, 0.55], [0.05, 1.75]]), iron));
-  g.add(mk(tube([[0, 1.7, 0], [0, 1.95, 0], [0.1, 2.1, 0], [0.32, 2.12, 0]], 0.04, 24, 8), iron));
-  g.add(mk(sph(0.2, 24, 16), glow(0xfff1b0, 0xffd35c, 1.1), 0.32, 1.95, 0));
-  g.add(mk(cone(0.26, 0.18, 24), iron, 0.32, 2.2, 0));
-  g.add(mk(cyl(0.12, 0.12, 0.05, 20), iron, 0.32, 1.79, 0));
+  const wood = std(0xb97a42, 0.75);
+  const iron = std(0x2f3440, 0.5, 0.5);
+  [-0.58, 0.58].forEach((x) => {
+    g.add(mk(rbox(0.08, 0.38, 0.56, 0.02, 2), iron, x, 0.19, 0));
+    g.add(mk(rbox(0.07, 0.42, 0.07, 0.02, 2), iron, x, 0.56, -0.25, -0.2, 0, 0));
+  });
+  g.add(mk(rbox(1.45, 0.07, 0.24, 0.02, 2), wood, 0, 0.4, 0.12));
+  g.add(mk(rbox(1.45, 0.07, 0.24, 0.02, 2), wood, 0, 0.4, -0.14));
+  g.add(mk(rbox(1.45, 0.14, 0.06, 0.02, 2), wood, 0, 0.62, -0.24, -0.2, 0, 0));
+  g.add(mk(rbox(1.45, 0.14, 0.06, 0.02, 2), wood, 0, 0.79, -0.27, -0.2, 0, 0));
   return g;
 }
 
 function buildTree(v) {
   const g = new THREE.Group();
-  g.add(mk(lathe([[0, 0], [0.16, 0], [0.12, 0.2], [0.09, 0.5]]), dbl(0x7a4a28, 0.9)));
+  g.add(mk(cyl(0.16, 0.22, 0.55, 14), std(0x7a4a28, 0.9), 0, 0.27, 0));
   if (v % 2 === 0) {
-    const gs = [0x2f9e5b, 0x3bb36b, 0x4cc77c, 0x5fd68c];
-    [[0.72, 0.8, 0.7], [0.58, 0.72, 1.08], [0.44, 0.64, 1.42], [0.3, 0.5, 1.72]].forEach(([r, h, y], i) => {
-      g.add(mk(cone(r, h, 28), std(gs[i], 0.6), 0, y, 0));
+    const gs = [0x2f9e5b, 0x3bb36b, 0x4cc77c];
+    [[0.85, 0.75, 0.72], [0.68, 0.65, 1.08], [0.48, 0.55, 1.4]].forEach(([r, h, y], i) => {
+      g.add(mk(cone(r, h, 22), std(gs[i], 0.6), 0, y, 0));
     });
   } else {
-    [[0, 1.0, 0, 0.55, 0x38b26a], [0.3, 0.8, 0.1, 0.4, 0x45c277], [-0.28, 0.85, -0.1, 0.42, 0x2f9e5b], [0.05, 1.45, 0.05, 0.42, 0x52cf84], [-0.1, 0.78, 0.3, 0.34, 0x4cc77c]].forEach(([x, y, z, r, c]) => {
+    [[0, 0.95, 0, 0.62, 0x38b26a], [0.38, 0.82, 0.12, 0.45, 0x45c277], [-0.36, 0.85, -0.12, 0.46, 0x2f9e5b], [0.05, 1.38, 0.05, 0.46, 0x52cf84]].forEach(([x, y, z, r, c]) => {
       g.add(mk(new THREE.IcosahedronGeometry(r, 2), std(c, 0.55), x, y, z));
     });
   }
@@ -368,202 +349,119 @@ function buildCar(v) {
   const col = [0xff4d5e, 0x4da6ff, 0x45d6a4, 0xff9a3c][v % 4];
   const body = std(col, 0.2, 0.25);
   const bs = new THREE.Shape();
-  bs.moveTo(-0.68, 0.14);
-  bs.lineTo(0.7, 0.14);
-  bs.quadraticCurveTo(0.8, 0.14, 0.8, 0.25);
-  bs.lineTo(0.8, 0.36);
-  bs.quadraticCurveTo(0.8, 0.46, 0.68, 0.48);
-  bs.lineTo(0.3, 0.5);
-  bs.lineTo(-0.6, 0.5);
-  bs.quadraticCurveTo(-0.78, 0.5, -0.78, 0.38);
-  bs.lineTo(-0.78, 0.25);
-  bs.quadraticCurveTo(-0.78, 0.14, -0.68, 0.14);
-  g.add(mk(extrude(bs, 0.58, 0.06), body));
+  bs.moveTo(-0.72, 0.14);
+  bs.lineTo(0.74, 0.14);
+  bs.quadraticCurveTo(0.84, 0.14, 0.84, 0.25);
+  bs.lineTo(0.84, 0.38);
+  bs.quadraticCurveTo(0.84, 0.48, 0.72, 0.5);
+  bs.lineTo(0.32, 0.52);
+  bs.lineTo(-0.62, 0.52);
+  bs.quadraticCurveTo(-0.82, 0.52, -0.82, 0.38);
+  bs.lineTo(-0.82, 0.25);
+  bs.quadraticCurveTo(-0.82, 0.14, -0.72, 0.14);
+  g.add(mk(extrude(bs, 0.64, 0.06), body));
   const cs = new THREE.Shape();
-  cs.moveTo(-0.52, 0.49);
-  cs.quadraticCurveTo(-0.48, 0.8, -0.26, 0.82);
-  cs.lineTo(0.1, 0.82);
-  cs.quadraticCurveTo(0.28, 0.78, 0.42, 0.49);
+  cs.moveTo(-0.54, 0.51);
+  cs.quadraticCurveTo(-0.5, 0.84, -0.26, 0.86);
+  cs.lineTo(0.12, 0.86);
+  cs.quadraticCurveTo(0.3, 0.82, 0.44, 0.51);
   cs.closePath();
-  g.add(mk(extrude(cs, 0.5, 0.04), std(0x9bd7ff, 0.08, 0.5, { transparent: false })));
-  g.add(mk(rbox(0.5, 0.05, 0.5, 0.02, 2), body, -0.14, 0.86, 0));
+  g.add(mk(extrude(cs, 0.54, 0.04), std(0x9bd7ff, 0.08, 0.5)));
+  g.add(mk(rbox(0.52, 0.05, 0.54, 0.02, 2), body, -0.14, 0.9, 0));
   const tire = std(0x20232a, 0.8);
   const hub = std(0xdfe6ee, 0.25, 0.8);
-  [[0.5, 0.33], [0.5, -0.33], [-0.5, 0.33], [-0.5, -0.33]].forEach(([x, z]) => {
-    g.add(mk(cyl(0.17, 0.17, 0.14, 24), tire, x, 0.17, z, P / 2));
-    g.add(mk(cyl(0.09, 0.09, 0.145, 20), hub, x, 0.17, z, P / 2));
+  [[0.52, 0.36], [0.52, -0.36], [-0.52, 0.36], [-0.52, -0.36]].forEach(([x, z]) => {
+    g.add(mk(cyl(0.18, 0.18, 0.14, 18), tire, x, 0.18, z, P / 2));
+    g.add(mk(cyl(0.095, 0.095, 0.146, 14), hub, x, 0.18, z, P / 2));
   });
-  const chrome = std(0xe8eef5, 0.15, 0.9);
-  g.add(mk(rbox(0.07, 0.08, 0.64, 0.03, 2), chrome, 0.86, 0.2, 0));
-  g.add(mk(rbox(0.07, 0.08, 0.64, 0.03, 2), chrome, -0.84, 0.2, 0));
   const head = glow(0xfff3a0, 0xffe066, 1.0);
-  [-0.2, 0.2].forEach((z) => {
-    const h = mk(sph(0.065, 12, 8), head, 0.81, 0.36, z);
-    h.scale.x = 0.5;
-    g.add(h);
-    const t = mk(sph(0.055, 12, 8), glow(0xff3b3b, 0xff2020, 0.8), -0.79, 0.36, z);
-    t.scale.x = 0.5;
-    g.add(t);
+  [-0.22, 0.22].forEach((z) => {
+    g.add(mk(sph(0.065, 10, 8), head, 0.85, 0.37, z));
+    g.add(mk(sph(0.055, 10, 8), glow(0xff3b3b, 0xff2020, 0.8), -0.83, 0.37, z));
   });
-  [-0.36, 0.36].forEach((z) => g.add(mk(sph(0.045, 10, 8), body, 0.2, 0.55, z)));
   return g;
 }
 
 function buildBus(v) {
   const g = new THREE.Group();
   const col = [0xffc61a, 0x4da6ff, 0xff6b81, 0x6ee7b7][v % 4];
-  g.add(mk(rbox(2.3, 0.85, 0.96, 0.16, 5), std(col, 0.3, 0.15), 0, 0.62, 0));
-  g.add(mk(rbox(2.32, 0.1, 0.98, 0.03, 3), std(0xffffff, 0.35), 0, 0.5, 0));
+  g.add(mk(rbox(2.35, 0.9, 1.0, 0.16, 4), std(col, 0.28, 0.15), 0, 0.65, 0));
+  g.add(mk(rbox(2.37, 0.1, 1.02, 0.03, 2), std(0xffffff, 0.35), 0, 0.52, 0));
   const glass = std(0x7fc4ff, 0.08, 0.5);
   for (let i = 0; i < 5; i++) {
-    [-1, 1].forEach((s) => g.add(mk(rbox(0.3, 0.27, 0.04, 0.02, 2), glass, -0.8 + i * 0.4, 0.82, s * 0.485)));
+    [-1, 1].forEach((s) => g.add(mk(rbox(0.3, 0.28, 0.04, 0.02, 2), glass, -0.8 + i * 0.4, 0.84, s * 0.5)));
   }
-  g.add(mk(rbox(0.04, 0.36, 0.84, 0.02, 2), glass, 1.16, 0.8, 0));
-  g.add(mk(rbox(0.04, 0.2, 0.52, 0.02, 2), std(0x2a2f3a, 0.5, 0.3), 1.16, 0.4, 0));
-  [-0.32, 0.32].forEach((z) => {
-    const h = mk(sph(0.07, 12, 8), glow(0xfff3a0, 0xffe066, 1), 1.16, 0.4, z);
-    h.scale.x = 0.4;
-    g.add(h);
-  });
-  g.add(mk(rbox(0.5, 0.09, 0.34, 0.04, 2), std(0xe8eef5, 0.4, 0.3), -0.3, 1.11, 0));
-  g.add(mk(rbox(0.4, 0.09, 0.3, 0.04, 2), std(0xe8eef5, 0.4, 0.3), 0.5, 1.11, 0));
+  g.add(mk(rbox(0.04, 0.38, 0.86, 0.02, 2), glass, 1.18, 0.82, 0));
   const tire = std(0x20232a, 0.8);
   const hub = std(0xdfe6ee, 0.25, 0.8);
-  [[0.7, 0.49], [0.7, -0.49], [-0.7, 0.49], [-0.7, -0.49]].forEach(([x, z]) => {
-    g.add(mk(cyl(0.22, 0.22, 0.14, 24), tire, x, 0.22, z, P / 2));
-    g.add(mk(cyl(0.11, 0.11, 0.145, 20), hub, x, 0.22, z, P / 2));
+  [[0.72, 0.51], [0.72, -0.51], [-0.72, 0.51], [-0.72, -0.51]].forEach(([x, z]) => {
+    g.add(mk(cyl(0.23, 0.23, 0.14, 18), tire, x, 0.23, z, P / 2));
+    g.add(mk(cyl(0.11, 0.11, 0.146, 14), hub, x, 0.23, z, P / 2));
   });
   return g;
 }
 
 function buildHouse(v) {
   const g = new THREE.Group();
-  const wall = std([0xfff0d0, 0xffe28a, 0xbfe3ff, 0xffc9d6][v % 4], 0.8);
-  const roofC = std([0xe0523f, 0x4d7fe0, 0x7a5cc9, 0xd98a3d][v % 4], 0.55);
-  g.add(mk(rbox(1.9, 0.18, 1.6, 0.04, 2), std(0x9aa3ad, 0.9), 0, 0.09, 0));
-  g.add(mk(rbox(1.8, 1.0, 1.5, 0.07, 3), wall, 0, 0.68, 0));
-  // gables
+  const wall = std([0xfff0d0, 0xffe28a, 0xbfe3ff, 0xffc9d6][v % 4], 0.78);
+  const roofC = std([0xe0523f, 0x4d7fe0, 0x7a5cc9, 0xd98a3d][v % 4], 0.52);
+  g.add(mk(rbox(2.05, 0.2, 1.75, 0.04, 2), std(0x9aa3ad, 0.9), 0, 0.1, 0));
+  g.add(mk(rbox(1.95, 1.05, 1.65, 0.07, 3), wall, 0, 0.72, 0));
   const tri = new THREE.Shape();
-  tri.moveTo(-0.75, 0);
-  tri.lineTo(0.75, 0);
-  tri.lineTo(0, 0.6);
-  tri.closePath();
-  const gab = mk(new THREE.ExtrudeGeometry(tri, { depth: 1.7, bevelEnabled: false }), wall, -0.85, 1.18, 0, 0, P / 2, 0);
-  g.add(gab);
-  // roof panels
-  const a = Math.atan2(0.6, 0.85);
-  g.add(mk(rbox(2.1, 0.08, 1.06, 0.025, 2), roofC, 0, 1.49, 0.425, a, 0, 0));
-  g.add(mk(rbox(2.1, 0.08, 1.06, 0.025, 2), roofC, 0, 1.49, -0.425, -a, 0, 0));
-  g.add(mk(cyl(0.06, 0.06, 2.12, 14), roofC, 0, 1.79, 0, 0, 0, P / 2));
-  // chimney
-  g.add(mk(rbox(0.26, 0.6, 0.26, 0.02, 2), std(0xa8523a, 0.85), 0.55, 1.62, -0.35));
-  g.add(mk(rbox(0.34, 0.06, 0.34, 0.02, 2), std(0x8a3f2c, 0.85), 0.55, 1.94, -0.35));
-  // door
-  g.add(mk(rbox(0.36, 0.62, 0.06, 0.03, 2), std(0x7a4a28, 0.6), 0, 0.49, 0.76));
-  g.add(mk(sph(0.025, 8, 6), std(0xf2c230, 0.3, 0.7), 0.11, 0.5, 0.8));
-  g.add(mk(rbox(0.55, 0.06, 0.24, 0.02, 2), std(0xb9bec6, 0.9), 0, 0.21, 0.88));
-  // windows with frames, sills & flower boxes
-  [-0.6, 0.6].forEach((x) => {
-    g.add(mk(rbox(0.42, 0.42, 0.06, 0.03, 2), std(0xffffff, 0.5), x, 0.85, 0.76));
-    g.add(mk(rbox(0.32, 0.32, 0.07, 0.02, 2), glow(0xa8dcff, 0xfff2b0, 0.55), x, 0.85, 0.765));
-    g.add(mk(rbox(0.48, 0.045, 0.12, 0.02, 2), std(0xffffff, 0.5), x, 0.62, 0.8));
-    g.add(mk(rbox(0.4, 0.08, 0.1, 0.02, 2), std(0x7a4a28, 0.7), x, 0.57, 0.84));
-    [-0.12, 0, 0.12].forEach((dx, i) => g.add(mk(sph(0.06, 8, 6), std([0xff7eb3, 0xffd23f, 0xff7eb3][i], 0.5), x + dx, 0.65, 0.86)));
+  tri.moveTo(-0.82, 0); tri.lineTo(0.82, 0); tri.lineTo(0, 0.66); tri.closePath();
+  g.add(mk(new THREE.ExtrudeGeometry(tri, { depth: 1.85, bevelEnabled: false }), wall, -0.925, 1.24, 0, 0, P / 2, 0));
+  const a = Math.atan2(0.66, 0.92);
+  g.add(mk(rbox(2.25, 0.09, 1.15, 0.025, 2), roofC, 0, 1.58, 0.46, a, 0, 0));
+  g.add(mk(rbox(2.25, 0.09, 1.15, 0.025, 2), roofC, 0, 1.58, -0.46, -a, 0, 0));
+  g.add(mk(cyl(0.065, 0.065, 2.27, 12), roofC, 0, 1.9, 0, 0, 0, P / 2));
+  g.add(mk(rbox(0.28, 0.65, 0.28, 0.02, 2), std(0xa8523a, 0.85), 0.6, 1.72, -0.38));
+  g.add(mk(rbox(0.38, 0.66, 0.06, 0.03, 2), std(0x7a4a28, 0.6), 0, 0.53, 0.84));
+  [-0.62, 0.62].forEach((x) => {
+    g.add(mk(rbox(0.44, 0.44, 0.06, 0.03, 2), std(0xffffff, 0.5), x, 0.9, 0.84));
+    g.add(mk(rbox(0.34, 0.34, 0.07, 0.02, 2), glow(0xa8dcff, 0xfff2b0, 0.55), x, 0.9, 0.845));
   });
   return g;
 }
 
-/* ================= BEACH / PARK ================= */
+/* ================= BEACH PROPS ================= */
 
 function buildBall() {
   const g = new THREE.Group();
   const cols = [0xff4d6d, 0xffffff, 0xffd23f, 0xffffff, 0x4da8ff, 0xffffff];
   cols.forEach((c, i) => {
-    g.add(mk(new THREE.SphereGeometry(0.42, 18, 14, (i / 6) * P * 2, P / 3), std(c, 0.25), 0, 0.42, 0));
+    g.add(mk(new THREE.SphereGeometry(0.42, 14, 12, (i / 6) * P * 2, P / 3), std(c, 0.25), 0, 0.42, 0));
   });
-  g.add(mk(new THREE.SphereGeometry(0.425, 18, 6, 0, P * 2, 0, 0.3), std(0xffffff, 0.25), 0, 0.42, 0));
-  g.add(mk(new THREE.SphereGeometry(0.425, 18, 6, 0, P * 2, P - 0.3, 0.3), std(0xffffff, 0.25), 0, 0.42, 0));
-  g.add(mk(sph(0.04, 8, 6), std(0xff4d6d, 0.4), 0, 0.845, 0));
   return g;
 }
 
 function buildDuck() {
   const g = new THREE.Group();
   const yel = std(0xffd93d, 0.25);
-  const body = mk(sph(0.36, 28, 20), yel, 0, 0.33, 0);
+  const body = mk(sph(0.36, 20, 14), yel, 0, 0.33, 0);
   body.scale.set(1, 0.82, 1.2);
   g.add(body);
-  g.add(mk(sph(0.2, 20, 14), yel, 0, 0.58, 0.26));
-  g.add(mk(sph(0.26, 28, 20), yel, 0, 0.78, 0.28));
-  g.add(mk(cone(0.14, 0.34, 20), yel, 0, 0.5, -0.46, -1.0, 0, 0));
-  const bill = mk(sph(0.13, 14, 10), std(0xff8a1f, 0.35), 0, 0.72, 0.52);
+  g.add(mk(sph(0.26, 20, 14), yel, 0, 0.72, 0.26));
+  g.add(mk(cone(0.14, 0.32, 14), yel, 0, 0.48, -0.44, -1.0, 0, 0));
+  const bill = mk(sph(0.13, 12, 8), std(0xff8a1f, 0.35), 0, 0.67, 0.5);
   bill.scale.set(1.25, 0.55, 1.1);
   g.add(bill);
-  const wing = std(0xffc61a, 0.3);
   [-1, 1].forEach((s) => {
-    const w = mk(sph(0.2, 16, 12), wing, s * 0.34, 0.36, -0.02, 0, 0, s * 0.25);
-    w.scale.set(0.3, 0.85, 1.15);
-    g.add(w);
-    g.add(mk(sph(0.045, 10, 8), std(0x111111, 0.2), s * 0.13, 0.84, 0.47));
-    g.add(mk(sph(0.015, 6, 6), std(0xffffff, 0.2), s * 0.13 + 0.015, 0.855, 0.505));
-    const cheek = mk(sph(0.05, 10, 8), std(0xff9ec4, 0.5), s * 0.2, 0.74, 0.46);
-    cheek.scale.z = 0.4;
-    g.add(cheek);
+    g.add(mk(sph(0.045, 8, 6), std(0x111111, 0.2), s * 0.13, 0.78, 0.45));
   });
   return g;
 }
 
-function buildUmbrella() {
+function buildUmbrella(v) {
   const g = new THREE.Group();
-  const inner = new THREE.Group();
-  inner.rotation.z = 0.07;
-  inner.add(mk(cyl(0.28, 0.32, 0.1, 24), std(0xe0c08a, 0.85), 0, 0.05, 0));
-  inner.add(mk(cyl(0.03, 0.035, 1.8, 10), std(0x8a5a30, 0.6), 0, 0.9, 0));
+  const accent = [0xff4d6d, 0x38bdf8, 0xffa94d, 0xa855f7][v % 4];
+  g.add(mk(cyl(0.36, 0.42, 0.12, 18), std(0xe0c08a, 0.85), 0, 0.06, 0));
+  g.add(mk(cyl(0.04, 0.045, 1.25, 8), std(0x8a5a30, 0.6), 0, 0.62, 0));
   const n = 8;
   for (let i = 0; i < n; i++) {
-    const c = i % 2 ? 0xffffff : 0xff4d6d;
-    const geo = new THREE.ConeGeometry(0.95, 0.5, 1, 1, false, (i / n) * P * 2, (P * 2) / n);
-    inner.add(mk(geo, dbl(c, 0.5), 0, 1.6, 0));
-    const th = ((i + 0.5) / n) * P * 2;
-    const sc = mk(sph(0.3, 14, 8), std(c, 0.5), Math.sin(th) * 0.86, 1.34, Math.cos(th) * 0.86, 0, th, 0);
-    sc.scale.set(1, 0.3, 0.55);
-    inner.add(sc);
+    const c = i % 2 ? 0xffffff : accent;
+    const geo = new THREE.ConeGeometry(0.95, 0.45, 1, 1, false, (i / n) * P * 2, (P * 2) / n);
+    g.add(mk(geo, dbl(c, 0.5), 0, 1.15, 0));
   }
-  inner.add(mk(sph(0.06, 10, 8), std(0x8a5a30, 0.5), 0, 1.89, 0));
-  g.add(inner);
-  return g;
-}
-
-function leafGeometry() {
-  const geo = new THREE.PlaneGeometry(1, 0.36, 12, 1);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const px = p.getX(i), py = p.getY(i);
-    const t = px + 0.5;
-    const w = py * (1 - 0.75 * t) * (t < 0.1 ? 0.6 + t * 4 : 1);
-    p.setXYZ(i, t * 1.05, 0.32 * t - 0.65 * t * t, w);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function buildPalm() {
-  const g = new THREE.Group();
-  const pts = [[0, 0, 0], [0.08, 0.6, 0], [0.22, 1.2, 0], [0.2, 1.8, 0], [0.05, 2.3, 0]];
-  g.add(mk(tube(pts, 0.11, 40, 12), std(0x9a6a3c, 0.9)));
-  for (let i = 1; i < 6; i++) g.add(mk(tor(0.115, 0.018, 6, 16), std(0x7e5330, 0.9), 0.1 + Math.sin(i * 0.7) * 0.05, i * 0.38, 0, P / 2));
-  const top = new THREE.Vector3(0.05, 2.3, 0);
-  const lg = leafGeometry();
-  for (let i = 0; i < 8; i++) {
-    const holder = new THREE.Group();
-    holder.position.copy(top);
-    holder.rotation.y = (i / 8) * P * 2;
-    holder.rotation.z = 0.12 * (i % 2);
-    holder.add(mk(lg, dbl(i % 2 ? 0x34c26b : 0x2fb360, 0.55), 0, 0, 0));
-    g.add(holder);
-  }
-  const coco = std(0x5a3a1e, 0.6);
-  [[0.1, 0.1], [-0.1, 0.06], [0, -0.12]].forEach(([x, z]) => g.add(mk(sph(0.1, 14, 10), coco, top.x + x, top.y - 0.12, z)));
   return g;
 }
 
@@ -571,63 +469,219 @@ function buildCastle() {
   const g = new THREE.Group();
   const sand = std(0xf0cf8f, 0.95);
   const sand2 = std(0xe6bf78, 0.95);
-  g.add(mk(rbox(1.95, 0.3, 1.95, 0.08, 3), sand, 0, 0.15, 0));
+  g.add(mk(rbox(2.0, 0.32, 2.0, 0.08, 2), sand, 0, 0.16, 0));
   [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([x, z]) => {
-    g.add(mk(rbox(x ? 0.17 : 1.3, 0.45, z ? 0.17 : 1.3, 0.04, 2), sand2, x * 0.74, 0.52, z * 0.74));
-    for (let k = -2; k <= 2; k++) {
-      const pos = k * 0.26;
-      g.add(mk(rbox(0.1, 0.1, 0.1, 0.02, 2), sand2, x ? x * 0.74 : pos, 0.79, z ? z * 0.74 : pos));
-    }
+    g.add(mk(rbox(x ? 0.18 : 1.35, 0.48, z ? 0.18 : 1.35, 0.04, 2), sand2, x * 0.76, 0.54, z * 0.76));
   });
-  g.add(mk(lathe([[0, 0.3], [0.46, 0.3], [0.42, 0.7], [0.4, 1.3], [0.46, 1.34], [0.46, 1.42], [0, 1.42]]), dbl(0xf0cf8f, 0.95)));
-  g.add(mk(cone(0.52, 0.6, 24), std(0xff7a8a, 0.5), 0, 1.72, 0));
+  g.add(mk(cyl(0.44, 0.48, 1.15, 18), sand, 0, 0.88, 0));
+  g.add(mk(cone(0.56, 0.6, 18), std(0xff7a8a, 0.5), 0, 1.72, 0));
   [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([x, z]) => {
-    g.add(mk(lathe([[0, 0.3], [0.23, 0.3], [0.2, 0.6], [0.2, 1.0], [0.24, 1.04], [0, 1.04]]), dbl(0xe6bf78, 0.95), x * 0.76, 0, z * 0.76));
-    g.add(mk(cone(0.28, 0.32, 20), std(0x6ec6ff, 0.5), x * 0.76, 1.2, z * 0.76));
+    g.add(mk(cyl(0.22, 0.24, 0.78, 14), sand2, x * 0.78, 0.68, z * 0.78));
+    g.add(mk(cone(0.29, 0.34, 14), std(0x6ec6ff, 0.5), x * 0.78, 1.24, z * 0.78));
   });
-  // arched gate
-  g.add(mk(rbox(0.3, 0.3, 0.05, 0.02, 2), std(0x5a4630, 0.9), 0, 0.46, 0.84));
-  g.add(mk(cyl(0.15, 0.15, 0.05, 20), std(0x5a4630, 0.9), 0, 0.61, 0.84, P / 2));
-  g.add(mk(cyl(0.012, 0.012, 0.4, 8), std(0x7a4a28, 0.7), 0, 2.2, 0));
-  const flag = mk(new THREE.PlaneGeometry(0.28, 0.16), dbl(0xe0245e, 0.6), 0.15, 2.32, 0);
-  g.add(flag);
+  g.add(mk(rbox(0.32, 0.32, 0.06, 0.02, 2), std(0x5a4630, 0.9), 0, 0.46, 0.86));
   return g;
 }
 
-/* ================= CATALOG ================= */
+/* ================= NEW LARGE & GIANT LANDMARKS ================= */
 
-export const ITEM_CATALOG = {};
-function def(id, name, emoji, radius, height, xp, color, build) {
-  ITEM_CATALOG[id] = { id, name, emoji, radius, height, xp, color, createMesh: build };
+function buildStall(v) {
+  const g = new THREE.Group();
+  const stripe = [0xff6b8b, 0x38bdf8, 0x34d399, 0xf59e0b][v % 4];
+  g.add(mk(rbox(2.3, 0.95, 1.4, 0.07, 2), std(0xfff3e0, 0.7), 0, 0.475, 0));
+  g.add(mk(rbox(2.42, 0.1, 1.54, 0.03, 2), std(0xc98a4b, 0.65), 0, 0.96, 0));
+  [[-1.05, 0.58], [1.05, 0.58], [-1.05, -0.58], [1.05, -0.58]].forEach(([x, z]) => {
+    g.add(mk(cyl(0.055, 0.055, 1.15, 10), std(0x7a4a28, 0.7), x, 1.5, z));
+  });
+  for (let i = 0; i < 6; i++) {
+    g.add(mk(rbox(0.41, 0.14, 1.75, 0.04, 2), std(i % 2 ? 0xffffff : stripe, 0.45), -1.02 + i * 0.41, 2.08, 0.05, 0.16, 0, 0));
+  }
+  // display donuts/cakes on counter
+  [-0.55, 0, 0.55].forEach((x, i) => {
+    g.add(mk(cyl(0.22, 0.22, 0.16, 14), std([0xff9ec4, 0xffd23f, 0xa5ecd9][i], 0.35), x, 1.09, 0.25));
+  });
+  return g;
 }
 
-def('donut', 'Пончик', '🍩', 0.52, 0.45, 10, 0xff8fb8, buildDonut);
-def('apple', 'Яблоко', '🍎', 0.42, 0.85, 8, 0xe5322d, buildApple);
-def('cheese', 'Сыр', '🧀', 0.48, 0.45, 9, 0xffd23f, buildCheese);
-def('cupcake', 'Капкейк', '🧁', 0.5, 0.95, 10, 0xff7eb3, buildCupcake);
-def('coffee', 'Кофе', '☕', 0.46, 0.75, 10, 0xb7773f, buildCoffee);
-def('icecream', 'Мороженое', '🍦', 0.46, 1.6, 9, 0xff9ec4, buildIcecream);
-def('pizza', 'Пицца', '🍕', 0.62, 0.2, 14, 0xffc94d, buildPizza);
-def('burger', 'Бургер', '🍔', 0.68, 0.8, 16, 0xe0a24e, buildBurger);
-def('cake', 'Торт', '🎂', 1.05, 1.4, 32, 0xffa6c9, buildCake);
-def('cone', 'Конус', '🚧', 0.44, 0.95, 8, 0xff7a1a, buildCone);
-def('hydrant', 'Гидрант', '🚒', 0.48, 1.0, 10, 0xe03a2f, buildHydrant);
-def('lamp', 'Фонарь', '💡', 0.52, 2.3, 14, 0xffd35c, buildLamp);
-def('tree', 'Ёлка', '🌲', 0.78, 1.9, 20, 0x2f9e5b, buildTree);
-def('car', 'Машинка', '🚗', 0.92, 0.9, 28, 0xff4d6d, buildCar);
-def('bus', 'Автобус', '🚌', 1.22, 1.15, 40, 0xffc61a, buildBus);
-def('house', 'Домик', '🏠', 1.38, 2.0, 55, 0xe0523f, buildHouse);
-def('ball', 'Мяч', '🏐', 0.48, 0.85, 9, 0xff4d6d, buildBall);
-def('duck', 'Уточка', '🦆', 0.52, 1.0, 11, 0xffd93d, buildDuck);
-def('umbrella', 'Зонтик', '⛱️', 0.88, 1.9, 24, 0xff4d6d, buildUmbrella);
-def('palm', 'Пальма', '🌴', 0.85, 2.4, 24, 0x34c26b, buildPalm);
-def('castle', 'Замок', '🏰', 1.28, 2.4, 48, 0xf0cf8f, buildCastle);
+function buildFoodTruck(v) {
+  const g = new THREE.Group();
+  const col = [0xff7eb3, 0x38bdf8, 0xffbe0b, 0x52d69b][v % 4];
+  g.add(mk(rbox(3.1, 1.45, 1.55, 0.18, 3), std(col, 0.25, 0.18), 0, 1.05, 0));
+  g.add(mk(rbox(3.12, 0.42, 1.58, 0.06, 2), std(0xffffff, 0.35), 0, 0.6, 0));
+  // cab windshield
+  g.add(mk(rbox(0.08, 0.55, 1.32, 0.03, 2), std(0x88d4ff, 0.1, 0.5), 1.54, 1.25, 0));
+  // serving window + striped awning
+  g.add(mk(rbox(1.35, 0.55, 0.06, 0.03, 2), std(0x2d3250, 0.6), -0.35, 1.22, 0.78));
+  g.add(mk(rbox(1.45, 0.08, 0.3, 0.02, 2), std(0xfff3e0, 0.6), -0.35, 0.92, 0.9));
+  for (let i = 0; i < 5; i++) {
+    g.add(mk(rbox(0.29, 0.08, 0.55, 0.02, 2), std(i % 2 ? 0xffffff : 0xff4d6d, 0.45), -0.93 + i * 0.29, 1.56, 0.96, 0.32, 0, 0));
+  }
+  // giant roof donut sign!
+  g.add(mk(tor(0.38, 0.16, 12, 24), std(0xff7fb0, 0.25), -0.3, 2.25, 0));
+  const tire = std(0x20232a, 0.8);
+  const hub = std(0xe5ecf4, 0.2, 0.8);
+  [[0.95, 0.78], [0.95, -0.78], [-0.95, 0.78], [-0.95, -0.78]].forEach(([x, z]) => {
+    g.add(mk(cyl(0.32, 0.32, 0.18, 18), tire, x, 0.32, z, P / 2));
+    g.add(mk(cyl(0.16, 0.16, 0.19, 14), hub, x, 0.32, z, P / 2));
+  });
+  return g;
+}
+
+function buildGazebo() {
+  const g = new THREE.Group();
+  const white = std(0xffffff, 0.45);
+  g.add(mk(cyl(1.85, 2.0, 0.26, 8), std(0xd8d4cc, 0.85), 0, 0.13, 0));
+  g.add(mk(cyl(1.65, 1.75, 0.14, 8), std(0xede8df, 0.8), 0, 0.33, 0));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * P * 2;
+    g.add(mk(cyl(0.09, 0.1, 1.55, 10), white, Math.cos(a) * 1.48, 1.15, Math.sin(a) * 1.48));
+  }
+  g.add(mk(tor(1.48, 0.08, 8, 8), white, 0, 1.9, 0, P / 2));
+  g.add(mk(cone(2.05, 1.05, 8), std(0x4cb896, 0.45), 0, 2.45, 0));
+  g.add(mk(sph(0.18, 12, 10), std(0xffd23f, 0.3, 0.4), 0, 3.02, 0));
+  return g;
+}
+
+function buildTower(v) {
+  const g = new THREE.Group();
+  const baseC = std([0x64748b, 0x5c6bc0, 0x3b82f6, 0x0d9488][v % 4], 0.35, 0.2);
+  const trim = std(0xf1f5f9, 0.4);
+  const win = glow(0xbae6fd, 0xfff3b0, 0.65);
+  // plinth
+  g.add(mk(rbox(2.8, 0.4, 2.8, 0.08, 2), trim, 0, 0.2, 0));
+  // lower block
+  g.add(mk(rbox(2.5, 2.2, 2.5, 0.12, 3), baseC, 0, 1.5, 0));
+  // upper setback block
+  g.add(mk(rbox(1.9, 1.6, 1.9, 0.1, 3), baseC, 0, 3.35, 0));
+  // roof crown + spire
+  g.add(mk(rbox(2.05, 0.18, 2.05, 0.05, 2), trim, 0, 4.2, 0));
+  g.add(mk(cyl(0.06, 0.18, 0.9, 12), trim, 0, 4.72, 0));
+  // glowing windows on 4 faces
+  for (let row = 0; row < 3; row++) {
+    for (let col = -1; col <= 1; col++) {
+      const y = 0.85 + row * 0.62;
+      g.add(mk(rbox(0.42, 0.36, 0.06, 0.02, 2), win, col * 0.68, y, 1.25));
+      g.add(mk(rbox(0.42, 0.36, 0.06, 0.02, 2), win, col * 0.68, y, -1.25));
+      g.add(mk(rbox(0.06, 0.36, 0.42, 0.02, 2), win, 1.25, y, col * 0.68));
+      g.add(mk(rbox(0.06, 0.36, 0.42, 0.02, 2), win, -1.25, y, col * 0.68));
+    }
+  }
+  return g;
+}
+
+function buildLighthouse() {
+  const g = new THREE.Group();
+  g.add(mk(cyl(1.45, 1.75, 0.45, 14), std(0x94a3b8, 0.9), 0, 0.225, 0));
+  const bands = [0xffffff, 0xe63946, 0xffffff, 0xe63946, 0xffffff];
+  bands.forEach((c, i) => {
+    const r0 = 1.15 - i * 0.12;
+    const r1 = 1.03 - i * 0.12;
+    g.add(mk(cyl(r1, r0, 0.62, 24), std(c, 0.45), 0, 0.72 + i * 0.6, 0));
+  });
+  // gallery deck + lantern room + dome
+  g.add(mk(cyl(0.85, 0.75, 0.14, 20), std(0x1e293b, 0.5), 0, 3.45, 0));
+  g.add(mk(cyl(0.55, 0.55, 0.55, 18), glow(0xfff3a0, 0xffd23f, 1.2), 0, 3.8, 0));
+  g.add(mk(cone(0.68, 0.55, 18), std(0xe63946, 0.4), 0, 4.32, 0));
+  return g;
+}
+
+function buildYacht(v) {
+  const g = new THREE.Group();
+  const stripe = [0x2563eb, 0xef4444, 0x10b981, 0xf59e0b][v % 4];
+  // sculpted boat hull
+  const hs = new THREE.Shape();
+  hs.moveTo(-1.55, -0.65);
+  hs.lineTo(0.85, -0.65);
+  hs.quadraticCurveTo(1.75, -0.45, 1.95, 0);
+  hs.quadraticCurveTo(1.75, 0.45, 0.85, 0.65);
+  hs.lineTo(-1.55, 0.65);
+  hs.closePath();
+  const hullGeo = new THREE.ExtrudeGeometry(hs, { depth: 0.55, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.08, bevelSegments: 3 });
+  g.add(mk(hullGeo, std(0xffffff, 0.25, 0.1), 0, 0.1, 0, -P / 2));
+  g.add(mk(rbox(2.5, 0.12, 1.38, 0.04, 2), std(stripe, 0.3), -0.1, 0.52, 0));
+  // cabin
+  g.add(mk(rbox(1.5, 0.55, 1.05, 0.14, 3), std(0xf8fafc, 0.25), -0.35, 0.92, 0));
+  g.add(mk(rbox(1.2, 0.24, 1.09, 0.04, 2), std(0x7dd3fc, 0.08, 0.5), -0.28, 0.98, 0));
+  // mast + sail
+  g.add(mk(cyl(0.045, 0.055, 2.2, 10), std(0xcbd5e1, 0.3, 0.6), 0.35, 1.9, 0));
+  const sail = new THREE.Shape();
+  sail.moveTo(0, 0); sail.lineTo(0, 1.85); sail.quadraticCurveTo(-0.7, 0.9, -1.25, 0.1); sail.closePath();
+  g.add(mk(new THREE.ExtrudeGeometry(sail, { depth: 0.04, bevelEnabled: false }), std(0xffffff, 0.55), 0.32, 1.15, -0.02));
+  return g;
+}
+
+function buildWindmill(v) {
+  const g = new THREE.Group();
+  const accent = [0xef4444, 0x3b82f6, 0x8b5cf6, 0x10b981][v % 4];
+  g.add(mk(cyl(1.45, 1.75, 0.4, 12), std(0x94a3b8, 0.9), 0, 0.2, 0));
+  g.add(mk(cyl(0.95, 1.45, 2.7, 12), std(0xfff5e4, 0.75), 0, 1.75, 0));
+  g.add(mk(cone(1.18, 0.95, 12), std(accent, 0.45), 0, 3.55, 0));
+  g.add(mk(rbox(0.5, 0.75, 0.1, 0.03, 2), std(0x7a4a28, 0.65), 0, 0.75, 1.38));
+  // windmill hub + 4 sails
+  g.add(mk(cyl(0.18, 0.18, 0.4, 12), std(0x7a4a28, 0.6), 0, 2.8, 1.05, P / 2));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * P * 2 + 0.4;
+    const arm = new THREE.Group();
+    arm.position.set(0, 2.8, 1.24);
+    arm.rotation.z = a;
+    arm.add(mk(rbox(0.08, 1.55, 0.06, 0.02, 2), std(0x7a4a28, 0.7), 0, 0.78, 0));
+    arm.add(mk(rbox(0.42, 1.15, 0.04, 0.02, 2), std(accent, 0.5), 0.22, 0.92, 0));
+    g.add(arm);
+  }
+  return g;
+}
+
+/* ================= CATALOG (strict minHole prevents tall/skinny cheese!) ================= */
+
+export const ITEM_CATALOG = {};
+function def(id, name, emoji, radius, minHole, height, xp, color, build) {
+  ITEM_CATALOG[id] = { id, name, emoji, radius, minHole, height, xp, color, createMesh: build };
+}
+
+// Tier 1 — Tiny / Starter (start hole = 0.74)
+def('macaron', 'Макарун', '🍬', 0.34, 0.44, 0.32, 3, 0xff99c8, buildMacaron);
+def('apple', 'Яблоко', '🍎', 0.4, 0.52, 0.75, 4, 0xe5322d, buildApple);
+def('croissant', 'Круассан', '🥐', 0.46, 0.56, 0.42, 4, 0xe5a246, buildCroissant);
+def('cone', 'Конус', '🚧', 0.44, 0.58, 0.85, 4, 0xff7a1a, buildCone);
+def('ball', 'Мяч', '🏐', 0.44, 0.58, 0.84, 4, 0xff4d6d, buildBall);
+def('cheese', 'Сыр', '🧀', 0.46, 0.6, 0.45, 5, 0xffd23f, buildCheese);
+def('coffee', 'Кофе', '☕', 0.44, 0.6, 0.75, 5, 0xb7773f, buildCoffee);
+def('cupcake', 'Капкейк', '🧁', 0.46, 0.62, 0.85, 5, 0xff7eb3, buildCupcake);
+def('donut', 'Пончик', '🍩', 0.5, 0.64, 0.45, 5, 0xff8fb8, buildDonut);
+def('duck', 'Уточка', '🦆', 0.48, 0.64, 0.9, 5, 0xffd93d, buildDuck);
+def('icecream', 'Мороженое', '🍦', 0.44, 0.64, 1.05, 5, 0xff9ec4, buildIcecream);
+
+// Tier 2 — Medium (hole >= 0.82 .. 1.2)
+def('hydrant', 'Гидрант', '🚒', 0.48, 0.78, 0.95, 9, 0xe03a2f, buildHydrant);
+def('pizza', 'Пицца', '🍕', 0.58, 0.82, 0.25, 9, 0xffc94d, buildPizza);
+def('burger', 'Бургер', '🍔', 0.64, 0.88, 0.8, 11, 0xe0a24e, buildBurger);
+def('bench', 'Скамейка', '🪑', 0.78, 1.05, 0.85, 16, 0xb97a42, buildBench);
+def('tree', 'Дерево', '🌲', 0.84, 1.15, 1.65, 18, 0x2f9e5b, buildTree);
+def('umbrella', 'Зонтик', '⛱️', 0.9, 1.18, 1.4, 18, 0xff4d6d, buildUmbrella);
+
+// Tier 3 — Large (hole >= 1.25 .. 1.65)
+def('car', 'Машинка', '🚗', 0.95, 1.28, 0.95, 26, 0xff4d6d, buildCar);
+def('cake', 'Торт', '🎂', 1.02, 1.32, 1.4, 28, 0xffa6c9, buildCake);
+def('bus', 'Автобус', '🚌', 1.25, 1.58, 1.15, 38, 0xffc61a, buildBus);
+
+// Tier 4 — Heavy Structures (hole >= 1.72 .. 2.05)
+def('castle', 'Замок', '🏰', 1.28, 1.68, 2.0, 48, 0xf0cf8f, buildCastle);
+def('house', 'Домик', '🏠', 1.35, 1.76, 2.0, 52, 0xe0523f, buildHouse);
+def('stall', 'Прилавок', '🏪', 1.38, 1.8, 2.2, 54, 0xff6b8b, buildStall);
+def('foodtruck', 'Фудтрак', '🚚', 1.6, 2.05, 2.4, 72, 0x38bdf8, buildFoodTruck);
+
+// Tier 5 — GIANT Landmarks (hole >= 2.38 .. 2.85)
+def('gazebo', 'Беседка', '🏛️', 1.95, 2.38, 3.0, 95, 0x4cb896, buildGazebo);
+def('yacht', 'Яхта', '⛵', 1.95, 2.45, 2.9, 100, 0x2563eb, buildYacht);
+def('lighthouse', 'Маяк', '🗼', 1.85, 2.55, 4.5, 115, 0xe63946, buildLighthouse);
+def('tower', 'Башня', '🏢', 1.95, 2.68, 5.0, 125, 0x5c6bc0, buildTower);
+def('windmill', 'Мельница', '🎡', 2.05, 2.82, 4.1, 145, 0x8b5cf6, buildWindmill);
 
 export function createItemMesh(type, variant = 0) {
   const d = ITEM_CATALOG[type];
   if (!d) throw new Error('Unknown item type: ' + type);
   const g = d.createMesh(variant);
   setPropRenderOrder(g, 5);
-  g.add(createContactShadow(d.radius * 0.95));
+  g.add(createContactShadow(d.radius * 0.92));
   return g;
 }
