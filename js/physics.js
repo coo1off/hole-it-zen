@@ -9,6 +9,7 @@ export const GROUP_ARENA_WALL = 16;
 export const CONTOUR_POINTS = 64;
 export const PIT_DEPTH = 11;
 export const PHYSICS_STEP = 1 / 60;
+export const SLEEPING = CANNON.Body.SLEEPING;
 
 const COLLAR_SEGMENTS = 16;
 const LEDGE_WIDTH = 5;
@@ -170,7 +171,7 @@ export class ArenaPhysics {
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -24, 0), allowSleep: true });
     this.world.broadphase = new ArenaBroadphase(this.world);
     this.world.broadphase.useBoundingBoxes = true;
-    this.world.solver.iterations = 10;
+    this.world.solver.iterations = 6;
     this.world.solver.tolerance = 0.001;
     Object.assign(this.world.defaultContactMaterial, {
       friction: 0.43, restitution: 0.035, contactEquationStiffness: 1e7, contactEquationRelaxation: 3,
@@ -211,7 +212,7 @@ export class ArenaPhysics {
     body.updateInertiaWorld(true);
     this.world.addBody(body);
     const prop = {
-      body, comY, groundY, height, minHole, yaw, unlocked: false, falling: false,
+      body, comY, groundY, height, minHole, yaw, unlocked: false, falling: false, eaten: false,
       recovering: false, recoveryTime: 0, recoveryBottom: 0,
       recoveryStart: new CANNON.Quaternion(), recoveryEnd: new CANNON.Quaternion(),
       dropY: -(3 + height * 0.65),
@@ -315,8 +316,10 @@ export class ArenaPhysics {
       if (body.aabbNeedsUpdate) body.updateAABB();
       const near = body.collisionFilterGroup === GROUP_PROP_HOLE;
       const overlaps = this.overlapsOpening(body.aabb, contour, near ? 0.13 : 0.045);
-      if (near && unlocked && body.aabb.upperBound.y < -0.10 && body.velocity.y < 0 && overlaps) {
+      if (near && unlocked && overlaps
+          && (body.aabb.upperBound.y < -0.04 || (body.position.y < -Math.max(0.32, prop.height * 0.32) && body.velocity.y < -0.5))) {
         prop.falling = true;
+        prop.eaten = true;
         continue;
       }
       if (near && !overlaps && body.aabb.lowerBound.y < -0.045) {
@@ -332,6 +335,6 @@ export class ArenaPhysics {
   }
 
   isEaten(prop) {
-    return prop.falling && prop.body.position.y < prop.dropY;
+    return prop.eaten === true;
   }
 }

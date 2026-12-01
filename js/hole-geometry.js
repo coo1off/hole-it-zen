@@ -46,9 +46,9 @@ export function createWell() {
   }
   const geometry = dynamicGeometry(WELL_ROWS * CONTOUR_POINTS, indices);
   const colors = new THREE.BufferAttribute(new Float32Array(WELL_ROWS * CONTOUR_POINTS * 3), 3);
-  const top = new THREE.Color('#2b2f5c'), bottom = new THREE.Color('#05050d'), color = new THREE.Color();
+  const top = new THREE.Color('#1d2042'), bottom = new THREE.Color('#030308'), color = new THREE.Color();
   for (let row = 0; row < WELL_ROWS; row++) {
-    color.copy(top).lerp(bottom, (row / (WELL_ROWS - 1)) ** 0.6);
+    color.copy(top).lerp(bottom, (row / (WELL_ROWS - 1)) ** 0.45);
     for (let i = 0; i < CONTOUR_POINTS; i++) colors.setXYZ(row * CONTOUR_POINTS + i, color.r, color.g, color.b);
   }
   geometry.setAttribute('color', colors);

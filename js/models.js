@@ -217,7 +217,8 @@ function buildIcecream(v) {
   const s1 = [0xff9ec4, 0xfff0a8, 0xc9a7ff, 0xa5ecd9][v % 4];
   const s2 = [0xa5ecd9, 0xff9ec4, 0xfff0a8, 0xffc2a0][v % 4];
   // served in a cute chunky dessert cup so it's grounded (not tall/skinny)
-  g.add(mk(cyl(0.38, 0.28, 0.38, 22), std(0xffffff, 0.8, 0, { map: waffleTexture() }), 0, 0.19, 0));
+  g.add(mk(cyl(0.38, 0.28, 0.38, 22), std(0xe8b673, 0.78), 0, 0.19, 0));
+  g.add(mk(tor(0.38, 0.035, 8, 22), std(0xd49a4c, 0.75), 0, 0.38, 0, P / 2));
   g.add(mk(sph(0.35, 22, 16), std(s1, 0.35), 0, 0.52, 0));
   g.add(mk(sph(0.26, 20, 14), std(s2, 0.35), 0, 0.82, 0));
   g.add(mk(sph(0.065, 12, 8), std(0xd91e36, 0.18), 0, 1.09, 0));
@@ -677,11 +678,106 @@ def('lighthouse', 'Маяк', '🗼', 1.85, 2.55, 4.5, 115, 0xe63946, buildLight
 def('tower', 'Башня', '🏢', 1.95, 2.68, 5.0, 125, 0x5c6bc0, buildTower);
 def('windmill', 'Мельница', '🎡', 2.05, 2.82, 4.1, 145, 0x8b5cf6, buildWindmill);
 
+const _sharedStdMat = new THREE.MeshStandardMaterial({
+  vertexColors: true, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide,
+});
+const _sharedGlowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+
+function mergeBucket(items, isGlow) {
+  if (!items.length) return null;
+  let totalVerts = 0;
+  const parts = [];
+  const tmpColor = new THREE.Color();
+  const emColor = new THREE.Color();
+  for (const { mesh, geo } of items) {
+    const pos = geo.attributes.position;
+    if (!pos || !pos.count) continue;
+    totalVerts += pos.count;
+    tmpColor.copy(mesh.material.color);
+    if (isGlow && mesh.material.emissiveIntensity > 0) {
+      emColor.copy(mesh.material.emissive);
+      tmpColor.lerp(emColor, 0.55).multiplyScalar(1.12);
+    }
+    parts.push({ geo, r: tmpColor.r, g: tmpColor.g, b: tmpColor.b });
+  }
+  if (!totalVerts) return null;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+  let offset = 0;
+  for (const { geo, r, g, b } of parts) {
+    const pos = geo.attributes.position;
+    const norm = geo.attributes.normal;
+    const count = pos.count;
+    positions.set(pos.array, offset * 3);
+    if (norm) normals.set(norm.array, offset * 3);
+    for (let i = 0; i < count; i++) {
+      const idx = (offset + i) * 3;
+      colors[idx] = r;
+      colors[idx + 1] = g;
+      colors[idx + 2] = b;
+    }
+    offset += count;
+    geo.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return merged;
+}
+
+function mergePropGroup(group, castShadow) {
+  group.updateMatrixWorld(true);
+  const stdItems = [];
+  const glowItems = [];
+  group.traverse((o) => {
+    if (!o.isMesh || o.userData.isContactShadow) return;
+    const cloned = o.geometry.clone();
+    cloned.applyMatrix4(o.matrixWorld);
+    const nonIdx = cloned.index ? cloned.toNonIndexed() : cloned;
+    if (nonIdx !== cloned) cloned.dispose();
+    if (!nonIdx.attributes.normal) nonIdx.computeVertexNormals();
+    if (o.material && o.material.emissiveIntensity > 0) {
+      glowItems.push({ mesh: o, geo: nonIdx });
+    } else {
+      stdItems.push({ mesh: o, geo: nonIdx });
+    }
+  });
+  // Dispose intermediate geometries & per-part materials from builder
+  group.traverse((o) => {
+    if (o.isMesh) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    }
+  });
+
+  const out = new THREE.Group();
+  const stdGeo = mergeBucket(stdItems, false);
+  if (stdGeo) {
+    const m = new THREE.Mesh(stdGeo, _sharedStdMat);
+    m.castShadow = castShadow;
+    m.receiveShadow = true;
+    m.renderOrder = 5;
+    out.add(m);
+  }
+  const glowGeo = mergeBucket(glowItems, true);
+  if (glowGeo) {
+    const m = new THREE.Mesh(glowGeo, _sharedGlowMat);
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.renderOrder = 5;
+    out.add(m);
+  }
+  return out;
+}
+
 export function createItemMesh(type, variant = 0) {
   const d = ITEM_CATALOG[type];
   if (!d) throw new Error('Unknown item type: ' + type);
-  const g = d.createMesh(variant);
-  setPropRenderOrder(g, 5);
+  const raw = d.createMesh(variant);
+  const g = mergePropGroup(raw, d.radius >= 0.75);
   g.add(createContactShadow(d.radius * 0.92));
   return g;
 }

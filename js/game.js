@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
 import { createItemMesh, ITEM_CATALOG } from './models.js';
 import { LEVELS, THEMES, generateLevelSpawns } from './levels.js';
 import { sound } from './sound.js';
-import { ArenaPhysics, HoleContour, PHYSICS_STEP } from './physics.js';
+import { ArenaPhysics, HoleContour, PHYSICS_STEP, SLEEPING } from './physics.js';
 import {
   createHoleDisc, updateHoleDisc, createWell, updateWell, updateWellBottom, createRimTube, updateRimTube,
 } from './hole-geometry.js';
@@ -201,7 +201,9 @@ export class HoleGame {
     this.cb = cb;
     this.levelIndex = 0;
     this.props = [];
+    this.sucking = [];
     this.templates = {};
+    this.paused = false;
     this.contour = new HoleContour();
     this.meshContourRevision = -1;
     this.lastMeshPulse = -1;
@@ -224,8 +226,9 @@ export class HoleGame {
     this.startRadius = 0.92;
     this.eaten = 0;
 
+    this.isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.innerWidth <= 520;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -257,25 +260,32 @@ export class HoleGame {
     this.resize();
 
     this.last = performance.now();
+    document.addEventListener('visibilitychange', () => {
+      this.paused = document.hidden;
+      if (!this.paused) this.last = performance.now();
+    });
     this.loop = (t) => {
       requestAnimationFrame(this.loop);
+      if (this.paused) return;
+      if (t - this.last < 15.2) return; // cap 120Hz ProMotion to 60fps for thermal efficiency
       const dt = Math.min(0.05, (t - this.last) / 1000 || 0.016);
       this.last = t;
       this.update(dt);
       this.renderer.render(this.scene, this.camera);
     };
     requestAnimationFrame(this.loop);
+    window.__perf = () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles });
   }
 
   initLights() {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xcfe3ff, 0.75));
     const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(this.isMobile ? 1024 : 1536, this.isMobile ? 1024 : 1536);
     Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.025;
-    sun.shadow.radius = 3;
+    sun.shadow.radius = 2;
     this.sun = sun;
     this.scene.add(sun, sun.target);
     const fill = new THREE.DirectionalLight(0xbfdcff, 0.5);
@@ -457,6 +467,8 @@ export class HoleGame {
   clearLevel() {
     for (const p of this.props) this.removePropMeshes(p);
     this.props.length = 0;
+    for (const s of this.sucking) this.levelGroup.remove(s.mesh);
+    this.sucking.length = 0;
     this.physics = null;
     [...this.levelGroup.children].forEach((o) => {
       this.levelGroup.remove(o);
@@ -472,16 +484,14 @@ export class HoleGame {
     this.particles.forEach((p) => { p.active = false; p.mesh.visible = false; });
   }
 
+  detachOverlays(p) {
+    if (p.shadow) this.haloGroup.remove(p.shadow);
+    if (p.halo) this.haloGroup.remove(p.halo);
+  }
+
   removePropMeshes(p) {
     this.levelGroup.remove(p.mesh);
-    if (p.shadow) {
-      this.haloGroup.remove(p.shadow);
-      p.shadow.material.dispose();
-    }
-    if (p.halo) {
-      this.haloGroup.remove(p.halo);
-      p.halo.material.dispose();
-    }
+    this.detachOverlays(p);
   }
 
   buildClouds(R, theme) {
@@ -566,13 +576,10 @@ export class HoleGame {
       instance.position.set(-dimensions.centerX, -rigid.comY, -dimensions.centerZ);
       mesh.add(instance);
       this.levelGroup.add(mesh);
-      if (shadow) {
-        shadow.material = shadow.material.clone();
-        this.haloGroup.add(shadow);
-      }
-      const p = { type: s.type, def, rigid, mesh, shadow, halo: null, isTarget: missionTypes.has(s.type) };
+      if (shadow) this.haloGroup.add(shadow);
+      const p = { type: s.type, def, rigid, mesh, shadow, halo: null, isTarget: missionTypes.has(s.type), syncedOnce: false };
       if (p.isTarget) {
-        const halo = new THREE.Mesh(this.haloGeo(def.radius), this.haloMat.clone());
+        const halo = new THREE.Mesh(this.haloGeo(def.radius), this.haloMat);
         halo.rotation.x = -Math.PI / 2;
         halo.renderOrder = 4;
         this.haloGroup.add(halo);
@@ -662,6 +669,7 @@ export class HoleGame {
     if (this.clouds) this.clouds.rotation.y += dt * 0.012;
 
     this.updateProps();
+    this.updateSucking(dt);
     this.updateParticles(dt);
     this.updateHoleMeshes(dt);
     this.updateCamera(dt);
@@ -713,32 +721,52 @@ export class HoleGame {
     p.mesh.position.copy(position);
     p.mesh.quaternion.copy(quaternion);
     const up = 1 - 2 * (quaternion.x * quaternion.x + quaternion.z * quaternion.z);
-    const tiltFade = THREE.MathUtils.smoothstep(up, 0.55, 0.99);
-    const heightFade = THREE.MathUtils.smoothstep(position.y, Math.max(0, groundY - 0.4), groundY);
-    const opacity = falling ? 0 : tiltFade * heightFade;
+    const visible = !falling && up > 0.85 && position.y > groundY - 0.12;
     if (p.shadow) {
       p.shadow.position.set(position.x, 0.012, position.z);
-      p.shadow.material.opacity = 0.44 * opacity;
-      p.shadow.visible = opacity > 0.01;
+      p.shadow.visible = visible;
     }
     if (p.halo) {
       p.halo.position.set(position.x, 0.012, position.z);
-      p.halo.material.opacity = this.haloMat.opacity * opacity;
-      p.halo.visible = p.isTarget && opacity > 0.01;
+      p.halo.visible = p.isTarget && visible;
     }
+    p.syncedOnce = true;
   }
 
   updateProps() {
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i];
       if (this.physics.isEaten(p.rigid)) {
+        const vy = Math.min(-3, p.rigid.body.velocity.y);
         this.physics.removeProp(p.rigid);
-        this.removePropMeshes(p);
+        this.detachOverlays(p);
         this.props.splice(i, 1);
+        this.sucking.push({ mesh: p.mesh, age: 0, vy });
         this.onEaten(p);
-      } else {
+      } else if (p.rigid.body.sleepState !== SLEEPING || !p.syncedOnce) {
         this.syncProp(p);
       }
+    }
+  }
+
+  updateSucking(dt) {
+    const { pitX, pitZ } = this.contour;
+    const pull = Math.min(1, 14 * dt);
+    for (let i = this.sucking.length - 1; i >= 0; i--) {
+      const s = this.sucking[i];
+      s.age += dt;
+      const t = s.age / 0.24;
+      if (t >= 1) {
+        this.levelGroup.remove(s.mesh);
+        this.sucking.splice(i, 1);
+        continue;
+      }
+      s.vy -= 42 * dt;
+      s.mesh.position.x += (pitX - s.mesh.position.x) * pull;
+      s.mesh.position.z += (pitZ - s.mesh.position.z) * pull;
+      s.mesh.position.y += s.vy * dt;
+      s.mesh.rotation.y += 10 * dt;
+      s.mesh.scale.setScalar(Math.max(0.02, 1 - t * t));
     }
   }
 
