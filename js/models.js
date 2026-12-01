@@ -679,7 +679,7 @@ def('tower', 'Башня', '🏢', 1.95, 2.68, 5.0, 125, 0x5c6bc0, buildTower);
 def('windmill', 'Мельница', '🎡', 2.05, 2.82, 4.1, 145, 0x8b5cf6, buildWindmill);
 
 const _sharedStdMat = new THREE.MeshStandardMaterial({
-  vertexColors: true, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide,
+  vertexColors: true, roughness: 0.54, metalness: 0.04, side: THREE.DoubleSide,
 });
 const _sharedGlowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 

@@ -467,3 +467,15 @@ html, body {
 .icon-btn { width: 36px; height: 36px; }
 .hud-actions { flex-shrink: 0; gap: 6px; }
 .hud-top-row { gap: 6px; }
+
+/* --- Compact single-row mission HUD on narrow phones --- */
+#hud { padding: calc(env(safe-area-inset-top, 10px) + 6px) 10px 0; gap: 6px; }
+.missions-bar { flex-wrap: nowrap; gap: 5px; max-width: 440px; }
+.mission-chip { padding: 4px 7px; border-radius: 13px; gap: 4px; flex: 1 1 0; justify-content: center; min-width: 0; }
+.mission-emoji { font-size: 18px; }
+.mission-count { font-size: 13px; }
+.growth-wrap { padding: 4px 10px; max-width: 210px; }
+.growth-track { height: 6px; }
+@media (max-width: 440px) {
+  .mission-name { display: none; }
+}

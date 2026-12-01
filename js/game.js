@@ -235,12 +235,12 @@ export class HoleGame {
     this.renderer.toneMappingExposure = 1.05;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 260);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.5, 320);
 
     // studio image-based lighting for glossy toy materials
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.65;
+    this.scene.environmentIntensity = 0.38;
     pmrem.dispose();
 
     this.initLights();
@@ -256,10 +256,11 @@ export class HoleGame {
 
     this.bindInput();
     window.addEventListener('resize', () => this.resize());
+    window.visualViewport?.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
     this.resize();
 
-    this.last = performance.now();
+    this.last = 0;
     document.addEventListener('visibilitychange', () => {
       this.paused = document.hidden;
       if (!this.paused) this.last = performance.now();
@@ -267,8 +268,8 @@ export class HoleGame {
     this.loop = (t) => {
       requestAnimationFrame(this.loop);
       if (this.paused) return;
-      if (t - this.last < 15.2) return; // cap 120Hz ProMotion to 60fps for thermal efficiency
-      const dt = Math.min(0.05, (t - this.last) / 1000 || 0.016);
+      if (this.last && t - this.last < 13.5) return; // cap 120Hz ProMotion to 60fps without dropping 60Hz frames
+      const dt = Math.min(0.05, this.last ? (t - this.last) / 1000 : 0.016);
       this.last = t;
       this.update(dt);
       this.renderer.render(this.scene, this.camera);
@@ -278,11 +279,11 @@ export class HoleGame {
   }
 
   initLights() {
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xcfe3ff, 0.75));
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xcfe3ff, 0.72));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.75);
     sun.castShadow = true;
     sun.shadow.mapSize.set(this.isMobile ? 1024 : 1536, this.isMobile ? 1024 : 1536);
-    Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 });
+    Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 110 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.025;
     sun.shadow.radius = 2;
@@ -443,7 +444,8 @@ export class HoleGame {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -532,7 +534,7 @@ export class HoleGame {
     this.startRadius = level.startHoleRadius;
 
     this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.sky, 50, 130);
+    this.scene.fog = new THREE.Fog(theme.sky, 85, 220);
 
     const R = level.arenaRadius;
     const groundMat = new THREE.MeshStandardMaterial({
@@ -595,7 +597,7 @@ export class HoleGame {
       x: 0, z: 0, vx: 0, vz: 0, radius: level.startHoleRadius, visualRadius: level.startHoleRadius * 0.5, rv: 0, xp: 0, tier: 1,
     });
     this.focus.x = 0; this.focus.z = 0;
-    this.camDist = 15;
+    this.camDist = this.targetCamDist();
     this.updateContour();
     this.physics.updateCollar(this.contour);
     this.updateHoleMeshes(0);
@@ -831,23 +833,28 @@ export class HoleGame {
     }
   }
 
+  targetCamDist() {
+    const aspect = Math.max(0.42, this.camera.aspect || 1);
+    const portraitExtra = aspect < 1 ? (1 / aspect - 1) * 9.5 : 0;
+    return 13.5 + this.hole.visualRadius * 6.0 + portraitExtra;
+  }
+
   updateCamera(dt) {
     const h = this.hole;
-    const aspect = this.camera.aspect;
-    const base = 11 + h.visualRadius * 5.2 + (aspect < 1 ? (1 - aspect) * 7 : 0);
+    const base = this.targetCamDist();
     this.camDist += (base - this.camDist) * Math.min(1, 2.5 * dt);
     const fk = Math.min(1, 6 * dt);
     this.focus.x += (h.x - this.focus.x) * fk;
     this.focus.z += (h.z - this.focus.z) * fk;
     this.shake *= Math.exp(-6 * dt);
     const sx = (Math.random() - 0.5) * this.shake, sz = (Math.random() - 0.5) * this.shake;
-    this.camera.position.set(this.focus.x + sx, this.camDist * 0.84, this.focus.z + this.camDist * 0.55 + sz);
-    this.camera.lookAt(this.focus.x, 0, this.focus.z);
-    this.sun.position.set(this.focus.x + 9, 18, this.focus.z + 7);
+    this.camera.position.set(this.focus.x + sx, this.camDist * 0.86, this.focus.z + this.camDist * 0.5 + sz);
+    this.camera.lookAt(this.focus.x, 0, this.focus.z - 0.6);
+    this.sun.position.set(this.focus.x + 12, 24, this.focus.z - 9);
     this.sun.target.position.set(this.focus.x, 0, this.focus.z);
 
     // keep shadow frustum snug around what the camera sees
-    const want = Math.max(14, this.camDist * 0.8);
+    const want = Math.max(18, this.camDist * 0.85);
     if (Math.abs(want - this.shadowSize) > 0.6) {
       this.shadowSize = want;
       const sc = this.sun.shadow.camera;
