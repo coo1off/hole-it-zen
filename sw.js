@@ -1,8 +1,10 @@
-const CACHE_NAME = 'hole-it-zen-v4';
+const CACHE_NAME = 'hole-it-zen-v6';
 const ASSETS = [
   './', './index.html', './style.css', './manifest.json', './icon.svg',
   './js/main.js', './js/sound.js', './js/models.js', './js/levels.js', './js/game.js',
+  './js/physics.js', './js/hole-geometry.js',
   './vendor/three.module.js', './vendor/three.core.js', './vendor/RoomEnvironment.js', './vendor/RoundedBoxGeometry.js',
+  './vendor/cannon-es.js',
 ];
 
 self.addEventListener('install', (event) => {

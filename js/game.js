@@ -3,6 +3,10 @@ import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
 import { createItemMesh, ITEM_CATALOG } from './models.js';
 import { LEVELS, THEMES, generateLevelSpawns } from './levels.js';
 import { sound } from './sound.js';
+import { ArenaPhysics, HoleContour, PHYSICS_STEP } from './physics.js';
+import {
+  createHoleDisc, updateHoleDisc, createWell, updateWell, updateWellBottom, createRimTube, updateRimTube,
+} from './hole-geometry.js';
 
 // Gradual 8-tier progression curve: takes real clearing to unlock giant buildings!
 const TIER_XP = [0, 85, 220, 440, 780, 1280, 1960, 2900];
@@ -24,17 +28,40 @@ function holeProgression(xp, startRadius) {
   const radius = tier >= TIER_XP.length ? TIER_RADII[TIER_RADII.length - 1] * scale : r0 + (r1 - r0) * frac;
   return { tier, frac, radius };
 }
-const _q1 = new THREE.Quaternion();
-const _q2 = new THREE.Quaternion();
-const _e = new THREE.Euler();
-const _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
+const roundProps = new Set([
+  'macaron', 'apple', 'ball', 'coffee', 'cupcake', 'donut', 'icecream',
+  'burger', 'cake', 'tree', 'umbrella', 'gazebo', 'lighthouse',
+]);
 
-function applyOrientation(p) {
-  _q1.setFromAxisAngle(_up, p.yaw);
-  _e.set(p.tx, 0, p.tz);
-  _q2.setFromEuler(_e);
-  p.mesh.quaternion.copy(_q2).multiply(_q1);
+function measureTemplate(mesh, round) {
+  mesh.updateMatrixWorld(true);
+  const bounds = new THREE.Box3();
+  const vertex = new THREE.Vector3();
+
+  const visitVertices = (visit) => {
+    mesh.traverse((node) => {
+      if (!node.isMesh || node.userData.isContactShadow) return;
+      const { position } = node.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        vertex.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld);
+        visit(vertex);
+      }
+    });
+  };
+  visitVertices((point) => bounds.expandByPoint(point));
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  let radiusSquared = 0;
+  if (round) {
+    visitVertices((point) => {
+      radiusSquared = Math.max(radiusSquared, (point.x - center.x) ** 2 + (point.z - center.z) ** 2);
+    });
+  }
+  return {
+    width: size.x, height: size.y, depth: size.z, bottom: bounds.min.y,
+    centerX: center.x, centerZ: center.z, cylinderRadius: Math.sqrt(radiusSquared),
+  };
 }
 
 function rng(seed) {
@@ -175,6 +202,10 @@ export class HoleGame {
     this.levelIndex = 0;
     this.props = [];
     this.templates = {};
+    this.contour = new HoleContour();
+    this.meshContourRevision = -1;
+    this.lastMeshPulse = -1;
+    this.physicsTime = 0;
     this.haloGeos = {};
     this.missions = [];
     this.input = { x: 0, y: 0 };
@@ -258,36 +289,23 @@ export class HoleGame {
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc,
       stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
     });
-    this.mask = new THREE.Mesh(new THREE.CircleGeometry(1, 64), maskMat);
-    this.mask.rotation.x = -Math.PI / 2;
-    this.mask.position.y = 0.005;
+    this.mask = new THREE.Mesh(createHoleDisc(), maskMat);
     this.mask.renderOrder = 1;
     this.scene.add(this.mask);
 
-    const wellGeo = new THREE.CylinderGeometry(1, 0.92, 10, 56, 14, true);
-    const pos = wellGeo.attributes.position;
-    const cols = new Float32Array(pos.count * 3);
-    const top = new THREE.Color('#2b2f5c'), bot = new THREE.Color('#05050d'), c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const t = THREE.MathUtils.clamp((5 - pos.getY(i)) / 10, 0, 1);
-      c.copy(top).lerp(bot, Math.pow(t, 0.6));
-      cols.set([c.r, c.g, c.b], i * 3);
-    }
-    wellGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    this.well = new THREE.Mesh(wellGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, ...stencilInHole }));
-    this.well.position.y = -5;
+    this.well = new THREE.Mesh(createWell(), new THREE.MeshBasicMaterial({
+      vertexColors: true, side: THREE.BackSide, ...stencilInHole,
+    }));
     this.well.renderOrder = 3;
     this.scene.add(this.well);
 
-    this.wellBottom = new THREE.Mesh(new THREE.CircleGeometry(0.95, 48), new THREE.MeshBasicMaterial({ color: 0x05050d, ...stencilInHole }));
-    this.wellBottom.rotation.x = -Math.PI / 2;
-    this.wellBottom.position.y = -9.9;
+    this.wellBottom = new THREE.Mesh(createHoleDisc(), new THREE.MeshBasicMaterial({ color: 0x05050d, ...stencilInHole }));
     this.wellBottom.renderOrder = 3;
     this.scene.add(this.wellBottom);
 
     // swirling arcs inside the well for depth
     this.swirls = [];
-    [[-1.0, 0.9, 0.28], [-2.2, 0.8, 0.2]].forEach(([y, r, op], i) => {
+    [[-1.0, 0.9, 0.14], [-2.2, 0.8, 0.1]].forEach(([y, r, op], i) => {
       const m = new THREE.Mesh(
         new THREE.RingGeometry(r - 0.07, r, 48, 1, 0, 4.4),
         new THREE.MeshBasicMaterial({ color: 0x8b92ff, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, ...stencilInHole })
@@ -295,35 +313,25 @@ export class HoleGame {
       m.rotation.x = -Math.PI / 2;
       m.position.y = y;
       m.renderOrder = 3;
-      m.userData.baseY = y; m.userData.dir = i % 2 ? -1 : 1;
+      m.userData.dir = i % 2 ? -1 : 1;
       this.scene.add(m);
       this.swirls.push(m);
     });
 
-    // dark inner bevel + bright rim + soft glow
-    this.rimInner = new THREE.Mesh(new THREE.TorusGeometry(0.985, 0.04, 8, 72), new THREE.MeshBasicMaterial({ color: 0x1d2140 }));
-    this.rimInner.rotation.x = Math.PI / 2;
-    this.rimInner.position.y = 0.028;
-    this.rimInner.renderOrder = 4;
-    this.scene.add(this.rimInner);
-
-    this.rim = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.055, 12, 80), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    this.rim.rotation.x = Math.PI / 2;
-    this.rim.position.y = 0.032;
-    this.rim.renderOrder = 4;
-    this.scene.add(this.rim);
-
-    this.rimGlow = new THREE.Mesh(
-      new THREE.TorusGeometry(1.03, 0.16, 8, 80),
-      new THREE.MeshBasicMaterial({
-        color: 0xbfe9ff, transparent: true, opacity: 0.28, depthWrite: false,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      })
-    );
-    this.rimGlow.rotation.x = Math.PI / 2;
-    this.rimGlow.position.y = 0.024;
-    this.rimGlow.renderOrder = 4;
-    this.scene.add(this.rimGlow);
+    this.rimInner = new THREE.Mesh(createRimTube(), new THREE.MeshBasicMaterial({ color: 0x1d2140 }));
+    this.rim = new THREE.Mesh(createRimTube(), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    this.rimGlow = new THREE.Mesh(createRimTube(), new THREE.MeshBasicMaterial({
+      color: 0xbfe9ff, transparent: true, opacity: 0.28, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    for (const mesh of [this.mask, this.well, this.wellBottom, this.rimInner, this.rim, this.rimGlow]) {
+      // The dynamic positions are in world space. A cached geometry bound would go stale.
+      mesh.frustumCulled = false;
+    }
+    for (const mesh of [this.rimInner, this.rim, this.rimGlow]) {
+      mesh.renderOrder = 4;
+      this.scene.add(mesh);
+    }
   }
 
   initParticles() {
@@ -433,7 +441,10 @@ export class HoleGame {
 
   getTemplate(type, variant) {
     const key = type + ':' + variant;
-    if (!this.templates[key]) this.templates[key] = createItemMesh(type, variant);
+    if (!this.templates[key]) {
+      const mesh = createItemMesh(type, variant);
+      this.templates[key] = { mesh, dimensions: measureTemplate(mesh, roundProps.has(type)) };
+    }
     return this.templates[key];
   }
 
@@ -444,11 +455,9 @@ export class HoleGame {
   }
 
   clearLevel() {
-    this.props.forEach((p) => {
-      this.levelGroup.remove(p.mesh);
-      if (p.halo) this.haloGroup.remove(p.halo);
-    });
-    this.props = [];
+    for (const p of this.props) this.removePropMeshes(p);
+    this.props.length = 0;
+    this.physics = null;
     [...this.levelGroup.children].forEach((o) => {
       this.levelGroup.remove(o);
       o.traverse((n) => {
@@ -461,6 +470,18 @@ export class HoleGame {
     });
     this.clouds = null;
     this.particles.forEach((p) => { p.active = false; p.mesh.visible = false; });
+  }
+
+  removePropMeshes(p) {
+    this.levelGroup.remove(p.mesh);
+    if (p.shadow) {
+      this.haloGroup.remove(p.shadow);
+      p.shadow.material.dispose();
+    }
+    if (p.halo) {
+      this.haloGroup.remove(p.halo);
+      p.halo.material.dispose();
+    }
   }
 
   buildClouds(R, theme) {
@@ -494,6 +515,10 @@ export class HoleGame {
     this.won = false;
     this.eaten = 0;
     this.arenaRadius = level.arenaRadius;
+    this.wallRadius = this.arenaRadius - 0.35;
+    this.physics = new ArenaPhysics(this.wallRadius);
+    this.physicsTime = 0;
+    this.pulse = 0;
     this.startRadius = level.startHoleRadius;
 
     this.scene.background = new THREE.Color(theme.sky);
@@ -511,15 +536,15 @@ export class HoleGame {
 
     const skirt = new THREE.Mesh(
       new THREE.CylinderGeometry(R, R * 0.96, 0.8, 80, 1, true),
-      new THREE.MeshStandardMaterial({ color: theme.skirt, roughness: 0.8, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color: theme.skirt, roughness: 0.8, side: THREE.DoubleSide, ...stencilNotHole })
     );
     skirt.position.y = -0.4;
     skirt.renderOrder = 2;
     this.levelGroup.add(skirt);
 
     const water = new THREE.Mesh(
-      new THREE.RingGeometry(R * 0.9, 170, 80),
-      new THREE.MeshStandardMaterial({ color: theme.water, roughness: 0.3, metalness: 0.1 })
+      new THREE.RingGeometry(R * 0.96, 170, 80),
+      new THREE.MeshStandardMaterial({ color: theme.water, roughness: 0.3, metalness: 0.1, ...stencilNotHole })
     );
     water.rotation.x = -Math.PI / 2;
     water.position.y = -0.9;
@@ -531,25 +556,29 @@ export class HoleGame {
     const missionTypes = new Set(level.missions.map((m) => m.type));
     generateLevelSpawns(level).forEach((s) => {
       const def = ITEM_CATALOG[s.type];
-      const mesh = this.getTemplate(s.type, s.variant).clone(true);
-      mesh.position.set(s.x, 0, s.z);
-      this.levelGroup.add(mesh);
+      const { mesh: template, dimensions } = this.getTemplate(s.type, s.variant);
+      const instance = template.clone(true);
       let shadow = null;
-      mesh.traverse((n) => { if (n.userData && n.userData.isContactShadow) shadow = n; });
-      const p = {
-        type: s.type, def, mesh, shadow, halo: null, x: s.x, z: s.z, y: 0, vy: 0, yaw: s.yaw, tx: 0, tz: 0,
-        radius: def.radius, minHole: def.minHole || def.radius * 1.15, state: 'idle', wob: Math.random() * 6, tip: 0,
-        spinX: (Math.random() - 0.5) * 6, spinY: (Math.random() - 0.5) * 4, spinZ: (Math.random() - 0.5) * 6,
-      };
-      if (missionTypes.has(s.type)) {
-        const halo = new THREE.Mesh(this.haloGeo(def.radius), this.haloMat);
+      instance.traverse((node) => { if (node.userData.isContactShadow) shadow = node; });
+      const rigid = this.physics.addProp(dimensions, s.x, s.z, s.yaw, def.minHole);
+      const mesh = new THREE.Group();
+      // The body origin is inside the prop. Offset the visual pivot back to the model origin.
+      instance.position.set(-dimensions.centerX, -rigid.comY, -dimensions.centerZ);
+      mesh.add(instance);
+      this.levelGroup.add(mesh);
+      if (shadow) {
+        shadow.material = shadow.material.clone();
+        this.haloGroup.add(shadow);
+      }
+      const p = { type: s.type, def, rigid, mesh, shadow, halo: null, isTarget: missionTypes.has(s.type) };
+      if (p.isTarget) {
+        const halo = new THREE.Mesh(this.haloGeo(def.radius), this.haloMat.clone());
         halo.rotation.x = -Math.PI / 2;
-        halo.position.set(s.x, 0.014, s.z);
         halo.renderOrder = 4;
         this.haloGroup.add(halo);
         p.halo = halo;
       }
-      applyOrientation(p);
+      this.syncProp(p);
       this.props.push(p);
     });
 
@@ -560,7 +589,9 @@ export class HoleGame {
     });
     this.focus.x = 0; this.focus.z = 0;
     this.camDist = 15;
-    this.updateHoleMeshes();
+    this.updateContour();
+    this.physics.updateCollar(this.contour);
+    this.updateHoleMeshes(0);
 
     if (this.cb.onLevel) this.cb.onLevel(level, this.missions, this.levelIndex);
     if (this.cb.onMissions) this.cb.onMissions(this.missions, null);
@@ -569,24 +600,35 @@ export class HoleGame {
 
   restart() { this.loadLevel(this.levelIndex); }
 
-  updateHoleMeshes() {
+  updateContour() {
     const h = this.hole;
-    const r = Math.max(0.05, h.visualRadius);
-    this.mask.position.x = this.well.position.x = this.wellBottom.position.x = h.x;
-    this.mask.position.z = this.well.position.z = this.wellBottom.position.z = h.z;
-    this.mask.scale.set(r, r, 1);
-    this.well.scale.set(r, 1, r);
-    this.wellBottom.scale.set(r, r, 1);
-    const rr = r * (1 + this.pulse);
-    [this.rim, this.rimGlow, this.rimInner].forEach((m, i) => {
-      m.position.x = h.x; m.position.z = h.z;
-      m.scale.set(rr, rr, rr);
-    });
-    this.swirls.forEach((s) => {
-      s.position.x = h.x; s.position.z = h.z;
-      s.scale.set(r, r, 1);
-      s.rotation.z += 0.02 * s.userData.dir;
-    });
+    this.contour.set(h.x, h.z, Math.max(0.05, h.visualRadius), this.wallRadius);
+  }
+
+  updateHoleMeshes(dt) {
+    const contour = this.contour;
+    const contourChanged = this.meshContourRevision !== contour.revision;
+    if (contourChanged) {
+      updateHoleDisc(this.mask.geometry, contour, 0.005);
+      updateWell(this.well.geometry, contour);
+      updateWellBottom(this.wellBottom.geometry, contour);
+      this.meshContourRevision = contour.revision;
+    }
+    if (contourChanged || this.lastMeshPulse !== this.pulse) {
+      const r = contour.radius;
+      const pulse = 1 + this.pulse;
+      updateRimTube(this.rimInner.geometry, contour, -0.015 * r, 0.04 * r, 0.028, 0.04 * r);
+      updateRimTube(this.rim.geometry, contour, 0.03 * r, 0.055 * r * pulse, 0.032, 0.045 * r * pulse);
+      updateRimTube(this.rimGlow.geometry, contour, 0.03 * r, 0.16 * r * pulse, 0.024, 0.06 * r * pulse);
+      this.lastMeshPulse = this.pulse;
+    }
+    for (const swirl of this.swirls) {
+      swirl.position.x = contour.pitX;
+      swirl.position.z = contour.pitZ;
+      const scale = Math.max(0.01, contour.innerRadius) * 0.95;
+      swirl.scale.set(scale, scale, 1);
+      swirl.rotation.z += dt * 1.2 * swirl.userData.dir;
+    }
   }
 
   worldToScreen(x, y, z) {
@@ -605,116 +647,97 @@ export class HoleGame {
     if (kx || ky) {
       const l = Math.hypot(kx, ky); ix = kx / l; iy = ky / l; this.noteMove(1);
     }
+    if (!this.physics) return;
+    this.physicsTime = Math.min(this.physicsTime + dt, PHYSICS_STEP * 3);
+    while (this.physicsTime >= PHYSICS_STEP) {
+      this.moveHole(PHYSICS_STEP, ix, iy);
+      this.updateContour();
+      this.physics.step(this.contour, h.radius);
+      this.physicsTime -= PHYSICS_STEP;
+    }
+
+    this.pulse *= Math.exp(-7 * dt);
+    if (this.pulse < 0.001) this.pulse = 0;
+    this.haloMat.opacity = 0.32 + 0.2 * Math.sin(this.time * 3.2);
+    if (this.clouds) this.clouds.rotation.y += dt * 0.012;
+
+    this.updateProps();
+    this.updateParticles(dt);
+    this.updateHoleMeshes(dt);
+    this.updateCamera(dt);
+  }
+
+  moveHole(dt, ix, iy) {
+    const h = this.hole;
     const speed = 4.6 + h.radius * 1.15;
-    const f = Math.min(1, 10 * dt);
-    h.vx += (ix * speed - h.vx) * f;
-    h.vz += (iy * speed - h.vz) * f;
-    h.x += h.vx * dt; h.z += h.vz * dt;
-    const maxD = this.arenaRadius - h.radius * 0.85;
-    const d = Math.hypot(h.x, h.z);
-    if (d > maxD) { h.x *= maxD / d; h.z *= maxD / d; }
+    const response = Math.min(1, 10 * dt);
+    h.vx += (ix * speed - h.vx) * response;
+    h.vz += (iy * speed - h.vz) * response;
+
+    const freeDistance = this.wallRadius - h.radius;
+    const maxDistance = this.wallRadius - Math.min(0.42, h.radius * 0.32);
+    const distance = Math.hypot(h.x, h.z);
+    if (distance > freeDistance) {
+      const nx = h.x / distance, nz = h.z / distance;
+      const compression = distance - freeDistance;
+      const travel = maxDistance - freeDistance;
+      const spring = 12 * compression * dt;
+      h.vx -= nx * spring;
+      h.vz -= nz * spring;
+      const outwardSpeed = Math.max(0, h.vx * nx + h.vz * nz);
+      const resistance = 2 * (compression / travel) ** 2;
+      const slowed = outwardSpeed * resistance / (1 + resistance);
+      h.x -= nx * slowed * dt;
+      h.z -= nz * slowed * dt;
+    }
+    h.x += h.vx * dt;
+    h.z += h.vz * dt;
+    const nextDistance = Math.hypot(h.x, h.z);
+    if (nextDistance > maxDistance) {
+      h.x *= maxDistance / nextDistance;
+      h.z *= maxDistance / nextDistance;
+    }
 
     h.rv += (h.radius - h.visualRadius) * 120 * dt;
     h.rv *= Math.exp(-9 * dt);
     h.visualRadius += h.rv * dt;
-    this.pulse *= Math.exp(-7 * dt);
-
-    this.haloMat.opacity = 0.32 + 0.2 * Math.sin(this.time * 3.2);
-    if (this.clouds) this.clouds.rotation.y += dt * 0.012;
-
-    this.updateProps(dt);
-    this.updateParticles(dt);
-    this.updateHoleMeshes();
-    this.updateCamera(dt);
+    if (Math.abs(h.rv) < 0.001 && Math.abs(h.radius - h.visualRadius) < 0.0001) {
+      h.visualRadius = h.radius;
+      h.rv = 0;
+    }
   }
 
-  updateProps(dt) {
-    const h = this.hole;
-    const R = h.visualRadius;
-    const broad = R + 3.2;
+  syncProp(p) {
+    const { body, groundY, falling } = p.rigid;
+    const { position, quaternion } = body;
+    p.mesh.position.copy(position);
+    p.mesh.quaternion.copy(quaternion);
+    const up = 1 - 2 * (quaternion.x * quaternion.x + quaternion.z * quaternion.z);
+    const tiltFade = THREE.MathUtils.smoothstep(up, 0.55, 0.99);
+    const heightFade = THREE.MathUtils.smoothstep(position.y, Math.max(0, groundY - 0.4), groundY);
+    const opacity = falling ? 0 : tiltFade * heightFade;
+    if (p.shadow) {
+      p.shadow.position.set(position.x, 0.012, position.z);
+      p.shadow.material.opacity = 0.44 * opacity;
+      p.shadow.visible = opacity > 0.01;
+    }
+    if (p.halo) {
+      p.halo.position.set(position.x, 0.012, position.z);
+      p.halo.material.opacity = this.haloMat.opacity * opacity;
+      p.halo.visible = p.isTarget && opacity > 0.01;
+    }
+  }
+
+  updateProps() {
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i];
-      if (p.state === 'idle') {
-        const dx = h.x - p.x, dz = h.z - p.z;
-        // Fast broadphase skip for far props (keeps 220+ items silky 60fps on iPhone)
-        if (Math.abs(dx) > broad || Math.abs(dz) > broad) {
-          if (p.tip > 0 || Math.abs(p.tx) > 0.002 || Math.abs(p.tz) > 0.002) {
-            p.tip = Math.max(0, p.tip - dt * 3);
-            p.tx *= Math.exp(-8 * dt); p.tz *= Math.exp(-8 * dt);
-            applyOrientation(p);
-          }
-          continue;
-        }
-        const d = Math.hypot(dx, dz) || 1e-4;
-        const nx = dx / d, nz = dz / d;
-        const req = p.minHole;
-
-        // STRICT SIZE GATE:
-        // 1) h.radius < req * 0.94 => IMPOSSIBLE to swallow (heavy bump/wobble only)
-        // 2) req * 0.94 <= h.radius < req * 1.12 => REALISTIC TIPPING (must center & tilt it in!)
-        // 3) h.radius >= req * 1.12 => smooth suction
-        if (h.radius >= req * 1.12 && d < R * 1.14) {
-          const pull = 1 - d / (R * 1.14);
-          const kk = Math.min(1, (2.4 + pull * 8.5) * dt);
-          p.x += dx * kk * 0.62; p.z += dz * kk * 0.62;
-          const a = pull * 0.72;
-          p.tx += (nz * a - p.tx) * Math.min(1, 10 * dt);
-          p.tz += (-nx * a - p.tz) * Math.min(1, 10 * dt);
-          if (p.halo) p.halo.position.set(p.x, 0.014, p.z);
-          if (d < R * 0.76) {
-            p.state = 'falling';
-            p.vy = -1.2;
-            if (p.shadow) p.shadow.visible = false;
-            if (p.halo) p.halo.visible = false;
-          }
-        } else if (h.radius >= req * 0.94 && d < R * 1.05) {
-          // Borderline tipping physics: leans toward the pit and drops once tipped past threshold
-          const centerFactor = THREE.MathUtils.clamp(1 - d / (R * 0.95), 0, 1);
-          p.tip = Math.min(1.2, p.tip + (0.65 + centerFactor * 2.8) * dt);
-          const kk = Math.min(1, (0.8 + centerFactor * 3.0) * dt);
-          p.x += dx * kk * 0.35; p.z += dz * kk * 0.35;
-          const tiltAngle = Math.min(0.85, 0.22 + p.tip * 0.55);
-          p.tx += (nz * tiltAngle - p.tx) * Math.min(1, 9 * dt);
-          p.tz += (-nx * tiltAngle - p.tz) * Math.min(1, 9 * dt);
-          if (p.halo) p.halo.position.set(p.x, 0.014, p.z);
-          if (p.tip >= 1.0 && d < R * 0.66) {
-            p.state = 'falling';
-            p.vy = -0.8;
-            if (p.shadow) p.shadow.visible = false;
-            if (p.halo) p.halo.visible = false;
-          }
-        } else if (h.radius < req * 0.94 && d < R + p.radius * 0.45) {
-          // Strictly too large: heavy wobble on the edge, never falls in
-          p.tip = Math.max(0, p.tip - dt * 4);
-          p.wob += dt * 16;
-          p.tx += (Math.sin(p.wob) * 0.055 - p.tx) * Math.min(1, 12 * dt);
-          p.tz += (Math.cos(p.wob * 1.1) * 0.055 - p.tz) * Math.min(1, 12 * dt);
-        } else {
-          p.tip = Math.max(0, p.tip - dt * 3.5);
-          p.tx += (0 - p.tx) * Math.min(1, 8 * dt);
-          p.tz += (0 - p.tz) * Math.min(1, 8 * dt);
-        }
-        p.mesh.position.set(p.x, 0, p.z);
-        applyOrientation(p);
-      } else if (p.state === 'falling') {
-        p.vy -= 30 * dt;
-        p.y += p.vy * dt;
-        const kk = Math.min(1, 7.5 * dt);
-        p.x += (h.x - p.x) * kk; p.z += (h.z - p.z) * kk;
-        p.tx += p.spinX * dt; p.tz += p.spinZ * dt; p.yaw += p.spinY * dt;
-        const dropLimit = -(3.2 + p.def.height * 0.7);
-        if (p.y < dropLimit * 0.55) {
-          const s = Math.max(0.05, 1 - (dropLimit * 0.55 - p.y) / (Math.abs(dropLimit) * 0.55));
-          p.mesh.scale.setScalar(s);
-        }
-        p.mesh.position.set(p.x, p.y, p.z);
-        applyOrientation(p);
-        if (p.y < dropLimit) {
-          this.levelGroup.remove(p.mesh);
-          if (p.halo) this.haloGroup.remove(p.halo);
-          this.props.splice(i, 1);
-          this.onEaten(p);
-        }
+      if (this.physics.isEaten(p.rigid)) {
+        this.physics.removeProp(p.rigid);
+        this.removePropMeshes(p);
+        this.props.splice(i, 1);
+        this.onEaten(p);
+      } else {
+        this.syncProp(p);
       }
     }
   }
@@ -731,7 +754,13 @@ export class HoleGame {
     const isTarget = !!m && m.count < m.target;
     if (isTarget) {
       m.count++;
-      if (m.count >= m.target) this.props.forEach((q) => { if (q.type === p.type && q.halo) q.halo.visible = false; });
+      if (m.count >= m.target) {
+        for (const q of this.props) {
+          if (q.type !== p.type || !q.halo) continue;
+          q.isTarget = false;
+          q.halo.visible = false;
+        }
+      }
     }
     sound.playSwallow(isTarget);
     const scr = this.worldToScreen(h.x, 0.8, h.z);
