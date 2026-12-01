@@ -95,6 +95,8 @@ export class HoleContour {
 // Cannon sorts SAP by AABB minimum. Use the same bounds for early termination
 // so a long ledge or an offset prop cannot hide a later overlapping body.
 class ArenaBroadphase extends CANNON.SAPBroadphase {
+  autoDetectAxis() {}
+
   collisionPairs(world, pairsA, pairsB) {
     if (this.dirty) {
       this.sortList();
@@ -121,6 +123,8 @@ function addPlane(world, y, group, mask, shapeMask = -1) {
     shape: plane, position: new CANNON.Vec3(0, y, 0), collisionFilterGroup: group, collisionFilterMask: mask,
   });
   body.quaternion.set(-Math.sin(Math.PI / 4), 0, 0, Math.cos(Math.PI / 4));
+  body.aabbNeedsUpdate = true;
+  body.updateAABB();
   world.addBody(body);
 }
 
@@ -138,6 +142,8 @@ function addArenaWalls(world, radius) {
       collisionFilterGroup: GROUP_ARENA_WALL, collisionFilterMask: PROPS,
     });
     body.quaternion.setFromAxisAngle(UP, -angle - Math.PI / 2);
+    body.aabbNeedsUpdate = true;
+    body.updateAABB();
     world.addBody(body);
   }
 }
@@ -210,6 +216,8 @@ export class ArenaPhysics {
       z - Math.sin(yaw) * centerX + Math.cos(yaw) * centerZ,
     );
     body.updateInertiaWorld(true);
+    body.aabbNeedsUpdate = true;
+    body.updateAABB();
     this.world.addBody(body);
     const prop = {
       body, comY, groundY, height, minHole, yaw, unlocked: false, falling: false, eaten: false,

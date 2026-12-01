@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hole-it-zen-v8';
+const CACHE_NAME = 'hole-it-zen-v9';
 const ASSETS = [
   './', './index.html', './style.css', './manifest.json', './icon.svg',
   './js/main.js', './js/sound.js', './js/models.js', './js/levels.js', './js/game.js',
