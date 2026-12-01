@@ -694,7 +694,7 @@ function mergeBucket(items, isGlow) {
     if (!pos || !pos.count) continue;
     totalVerts += pos.count;
     tmpColor.copy(mesh.material.color);
-    if (isGlow && mesh.material.emissiveIntensity > 0) {
+    if (isGlow && mesh.material.emissive) {
       emColor.copy(mesh.material.emissive);
       tmpColor.lerp(emColor, 0.55).multiplyScalar(1.12);
     }
@@ -739,7 +739,7 @@ function mergePropGroup(group, castShadow) {
     const nonIdx = cloned.index ? cloned.toNonIndexed() : cloned;
     if (nonIdx !== cloned) cloned.dispose();
     if (!nonIdx.attributes.normal) nonIdx.computeVertexNormals();
-    if (o.material && o.material.emissiveIntensity > 0) {
+    if (o.material && o.material.emissive && o.material.emissive.getHex() !== 0 && o.material.emissiveIntensity > 0) {
       glowItems.push({ mesh: o, geo: nonIdx });
     } else {
       stdItems.push({ mesh: o, geo: nonIdx });
